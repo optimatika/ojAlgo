@@ -6,6 +6,7 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.ojalgo.TestUtils;
 
 import se.optimatika.optimisation.service.client.OptClientV1;
 
@@ -35,8 +36,8 @@ class RemoteSolverTest extends OptimisationTests {
 
         Optimisation.Result result = model.minimise();
 
-        Assertions.assertTrue(result.getState().isOptimal());
-        Assertions.assertEquals(20.0, result.getValue(), 1E-6);
+        TestUtils.assertTrue(result.getState().isOptimal());
+        TestUtils.assertEquals(20.0, result.getValue(), 1E-6);
     }
 
     @Test
@@ -47,12 +48,12 @@ class RemoteSolverTest extends OptimisationTests {
         Future<Optimisation.Result> future = model.submit(Optimisation.Sense.MIN);
         Optimisation.Result result = future.get();
 
-        Assertions.assertTrue(result.getState().isOptimal());
-        Assertions.assertEquals(20.0, result.getValue(), 1E-6);
+        TestUtils.assertTrue(result.getState().isOptimal());
+        TestUtils.assertEquals(20.0, result.getValue(), 1E-6);
 
         // Written into the variables, as minimise() does
-        Assertions.assertEquals(4.0, model.getVariable(0).doubleValue(), 1E-6);
-        Assertions.assertEquals(4.0, model.getVariable(1).doubleValue(), 1E-6);
+        TestUtils.assertEquals(4.0, model.getVariable(0).doubleValue(), 1E-6);
+        TestUtils.assertEquals(4.0, model.getVariable(1).doubleValue(), 1E-6);
     }
 
     @Tag("network")
@@ -69,8 +70,8 @@ class RemoteSolverTest extends OptimisationTests {
         Future<Optimisation.Result> future = model.submit(Optimisation.Sense.MIN);
         Optimisation.Result result = future.get();
 
-        Assertions.assertTrue(result.getState().isOptimal());
-        Assertions.assertEquals(20.0, result.getValue(), 1E-6);
+        TestUtils.assertTrue(result.getState().isOptimal());
+        TestUtils.assertEquals(20.0, result.getValue(), 1E-6);
     }
 
     /**
@@ -87,7 +88,7 @@ class RemoteSolverTest extends OptimisationTests {
 
         Optimisation.Result result = model.submit(Optimisation.Sense.MIN).get();
 
-        Assertions.assertEquals(Optimisation.State.FAILED, result.getState());
+        TestUtils.assertEquals(Optimisation.State.FAILED, result.getState());
         Assertions.assertNull(model.getVariable(0).getValue());
         Assertions.assertNull(model.getVariable(1).getValue());
     }
@@ -107,10 +108,10 @@ class RemoteSolverTest extends OptimisationTests {
 
         Optimisation.Result result = model.submit(Optimisation.Sense.MIN).get();
 
-        Assertions.assertTrue(result.getState().isOptimal());
-        Assertions.assertEquals(20.0, result.getValue(), 1E-6);
-        Assertions.assertEquals(4.0, model.getVariable(0).doubleValue(), 1E-6);
-        Assertions.assertEquals(4.0, model.getVariable(1).doubleValue(), 1E-6);
+        TestUtils.assertTrue(result.getState().isOptimal());
+        TestUtils.assertEquals(20.0, result.getValue(), 1E-6);
+        TestUtils.assertEquals(4.0, model.getVariable(0).doubleValue(), 1E-6);
+        TestUtils.assertEquals(4.0, model.getVariable(1).doubleValue(), 1E-6);
     }
 
 }

@@ -326,6 +326,9 @@ public final class ExpressionsBasedModel implements Optimisation.Model {
          * There has been various extensions to the MPS format. When extended to support quadratic programming
          * (QP) the format is sometimes referred to as QPS. ojAlgo recognise these extensions as part of MPS.
          * <p>
+         * Indicator constraints, an INDICATORS section, are read as constraints with a big-M derived from the
+         * limits of the variables. The indicator variables are made binary.
+         * <p>
          * SIF (Standard Input Format) is a superset of MPS. ojAlgo treats these files the same as MPS.
          */
         MPS;

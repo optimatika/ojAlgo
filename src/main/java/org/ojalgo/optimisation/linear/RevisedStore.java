@@ -180,6 +180,12 @@ final class RevisedStore extends SimplexStore {
      * representation has lost accuracy, see {@link #isPivotAccurate(IterDescr)}.
      */
     private static final NumberContext BASIS_REPRESENTATION_ACCURACY = NumberContext.ofPrecision(8);
+    /**
+     * The largest residual of a row, |b - A x|, that the recomputed basic solution may have, relative to
+     * max(1, |b| + sum |a x|) of that row: 400 times the spacing of doubles at 1, see
+     * {@link #isResidualSmall()}.
+     */
+    private static final double RESIDUAL_LIMIT = 400.0 * Math.ulp(ONE);
 
     private static R064Store newColumn(final int nbRows) {
         return R064Store.FACTORY.make(nbRows, 1);
@@ -297,7 +303,8 @@ final class RevisedStore extends SimplexStore {
     private final DensityTrackingArray myRowDirection;
 
     /**
-     * Scratch for FTRAN of columns that do not enter the basis (bound flips and bound changes).
+     * Scratch for FTRAN of columns that do not enter the basis (bound flips and bound changes), and for the
+     * residual of the recomputed basic solution, see {@link #isResidualSmall()}.
      */
     private final double[] myScratchColumn;
 
@@ -329,6 +336,38 @@ final class RevisedStore extends SimplexStore {
         l = new double[m];
 
         d = new double[n - m];
+    }
+
+    /**
+     * The residual r = b - A x of the current solution, basic and non-basic variables, into
+     * {@link #myScratchColumn}. Is |r| of every row at most {@link #RESIDUAL_LIMIT} times max(1, |b| + sum |a
+     * x|) of that row?
+     */
+    private boolean isResidualSmall() {
+
+        System.arraycopy(myConstraintsRHS.data, 0, myScratchColumn, 0, m);
+
+        double[] magnitude = new double[m];
+        for (int i = 0; i < m; i++) {
+            magnitude[i] = Math.abs(myConstraintsRHS.data[i]);
+        }
+
+        for (int je = 0; je < excluded.length; je++) {
+            int j = excluded[je];
+            this.subtractFromResidual(j, this.nonBasicValue(j, this.getColumnState(j)), magnitude);
+        }
+
+        for (int ji = 0; ji < included.length; ji++) {
+            this.subtractFromResidual(included[ji], x[ji], magnitude);
+        }
+
+        for (int i = 0; i < m; i++) {
+            if (Math.abs(myScratchColumn[i]) > RESIDUAL_LIMIT * Math.max(ONE, magnitude[i])) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private double nonBasicValue(final int col, final ColumnState state) {
@@ -388,6 +427,15 @@ final class RevisedStore extends SimplexStore {
     }
 
     /**
+     * One step of iterative refinement: x = x + B<sup>-1</sup>r, with the residual r in
+     * {@link #myScratchColumn}, see {@link #isResidualSmall()}.
+     */
+    private void refineBasicSolution() {
+        myInvBasis.ftran(myScratchColumn);
+        AXPY.invoke(x, ONE, myScratchColumn);
+    }
+
+    /**
      * Recompute x = B^{-1}(b - N*x_N) from scratch, eliminating accumulated rounding errors.
      */
     private void refreshBasicSolution() {
@@ -404,6 +452,23 @@ final class RevisedStore extends SimplexStore {
 
         myInvBasis.ftran(x);
         myBasicSolutionReady = true;
+    }
+
+    /**
+     * {@link #myScratchColumn} minus value times column col of A, and |value| times |a| added to magnitude.
+     */
+    private void subtractFromResidual(final int col, final double value, final double[] magnitude) {
+
+        if (value == ZERO) {
+            return;
+        }
+
+        for (int k = myConstraintsCSC.pointers[col], limit = myConstraintsCSC.pointers[col + 1]; k < limit; k++) {
+            int i = myConstraintsCSC.indices[k];
+            double term = myConstraintsCSC.values[k] * value;
+            myScratchColumn[i] -= term;
+            magnitude[i] += Math.abs(term);
+        }
     }
 
     /**
@@ -716,9 +781,22 @@ final class RevisedStore extends SimplexStore {
         }
     }
 
+    /**
+     * Recomputed with the current basis representation. If the residual is then larger than
+     * {@link #RESIDUAL_LIMIT} allows, the solution is refined once, and if it still is, the basis is
+     * refactorised (if it has been updated since it was last factorised) and the solution recomputed.
+     */
     @Override
     void recomputeBasicSolution() {
+
         this.refreshBasicSolution();
+
+        if (!this.isResidualSmall()) {
+            this.refineBasicSolution();
+            if (!this.isResidualSmall()) {
+                this.refactorise();
+            }
+        }
     }
 
     @Override

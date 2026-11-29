@@ -34,6 +34,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -210,6 +211,7 @@ final class FileFormatMPS {
             }
             return false;
         };
+        FieldPredicate IF = (line, start, index, field) -> "IF".equals(field);
         FieldPredicate NOT_USED = (line, start, index, field) -> false;
         FieldPredicate NUMBER = (line, start, index, field) -> field.length() > 0;
         FieldPredicate ROW_NAME = (line, start, index, field) -> {
@@ -242,6 +244,12 @@ final class FileFormatMPS {
         BOUNDS, COLUMNS, CSECTION, ENDATA, GENCONS, IMPORTANCES, INDICATORS, LAZYCONS, NAME, OBJNAME, OBJSEN, OBJSENSE, PWLOBJ, QCMATRIX, QMATRIX, QUADOBJ,
         QSECTION, RANGES, REFROW, RHS, ROWS, SCENARIOS, SOS, USERCUTS;
     }
+
+    /**
+     * A line of the INDICATORS section: the row is to hold when the column, a binary variable, has the value
+     * (0 or 1).
+     */
+    record Indicator(Row row, Column column, int value) {}
 
     final class Row {
 
@@ -535,6 +543,8 @@ final class FileFormatMPS {
             throw new IllegalArgumentException("MPS file produced no variables");
         }
 
+        retVal.reformulateIndicators();
+
         return retVal.getModel();
     }
 
@@ -759,6 +769,7 @@ final class FileFormatMPS {
     private String myIdRANGES = null;
     private String myIdRHS = null;
     private String myIdRowN = null;
+    private final Map<String, Indicator> myIndicators = new LinkedHashMap<>();
     private boolean myIntegerMarker = false;
     private final FieldPredicate myMatchingBOUNDS = (line, start, index, field) -> {
 
@@ -798,6 +809,7 @@ final class FileFormatMPS {
     private Expression myQuadObjExpr = null;
     private final FieldPredicate[] myVerifierBOUNDS;
     private final FieldPredicate[] myVerifierCOLUMNS;
+    private final FieldPredicate[] myVerifierINDICATORS;
     private final FieldPredicate[] myVerifierQ;
     private final FieldPredicate[] myVerifierRANGES;
     private final FieldPredicate[] myVerifierRHS;
@@ -825,6 +837,9 @@ final class FileFormatMPS {
                 FieldPredicate.NUMBER };
 
         myVerifierQ = new FieldPredicate[] { FieldPredicate.EMPTY, myExistingColumn, myExistingColumn, FieldPredicate.NUMBER, FieldPredicate.NOT_USED,
+                FieldPredicate.NOT_USED };
+
+        myVerifierINDICATORS = new FieldPredicate[] { FieldPredicate.IF, myExistingRow, myExistingColumn, FieldPredicate.NUMBER, FieldPredicate.NOT_USED,
                 FieldPredicate.NOT_USED };
     }
 
@@ -1099,6 +1114,27 @@ final class FileFormatMPS {
                 break;
 
             case INDICATORS:
+
+                this.extractFields(line, myVerifierINDICATORS);
+
+                if (myFields[1] == null || myFields[2] == null || myFields[3] == null) {
+                    throw new IllegalArgumentException("Could not parse INDICATORS line: " + line);
+                }
+
+                String indicatorRow = myFields[1].trim();
+                BigDecimal indicatorValue = new BigDecimal(myFields[3]);
+
+                if (indicatorValue.compareTo(ZERO) != 0 && indicatorValue.compareTo(ONE) != 0) {
+                    throw new IllegalArgumentException("The value of an indicator must be 0 or 1: " + line);
+                }
+
+                Indicator indicator = new Indicator(myRows.get(indicatorRow), myColumns.get(myFields[2].trim()), indicatorValue.signum());
+                if (myIndicators.put(indicatorRow, indicator) != null) {
+                    throw new IllegalArgumentException("More than one indicator for row " + indicatorRow + ": " + line);
+                }
+
+                break;
+
             case IMPORTANCES:
             case REFROW:
             case USERCUTS:
@@ -1119,6 +1155,113 @@ final class FileFormatMPS {
             default:
 
                 break;
+        }
+    }
+
+    /**
+     * Each indicator constraint – the row is to hold when the binary variable z has the given value – replaced
+     * by constraints with a big-M, that have the same integer solutions:
+     *
+     * <pre>{@code
+     *  a x <= u  when z = 1    becomes    a x + M z <= u + M    with M = max(a x) - u
+     *  a x <= u  when z = 0    becomes    a x - M z <= u
+     *  a x >= l  when z = 1    becomes    a x - M z >= l - M    with M = l - min(a x)
+     *  a x >= l  when z = 0    becomes    a x + M z >= l
+     * }</pre>
+     *
+     * max(a x) and min(a x) are derived from the limits of the variables. A limit that a x can't exceed is
+     * removed. A row that keeps both its limits, an equality say, becomes 2 constraints: the one for the lower
+     * limit is named as the row followed by "#lower". The indicator variables are made binary – integer, and
+     * within [0, 1].
+     *
+     * @throws IllegalArgumentException If max(a x) or min(a x) is needed, and is not finite
+     */
+    private void reformulateIndicators() {
+
+        for (Indicator indicator : myIndicators.values()) {
+
+            Variable binary = indicator.column().getVariable();
+
+            binary.integer(true);
+            if (!binary.isLowerLimitSet() || binary.getLowerLimit().signum() < 0) {
+                binary.lower(ZERO);
+            }
+            if (!binary.isUpperLimitSet() || binary.getUpperLimit().compareTo(ONE) > 0) {
+                binary.upper(ONE);
+            }
+        }
+
+        for (Indicator indicator : myIndicators.values()) {
+
+            Expression expression = indicator.row().getExpression();
+            Variable binary = indicator.column().getVariable();
+
+            BigDecimal minimum = ZERO;
+            BigDecimal maximum = ZERO;
+
+            for (Entry<IntIndex, BigDecimal> entry : expression.getLinearEntrySet()) {
+
+                BigDecimal factor = entry.getValue();
+                if (factor.signum() == 0) {
+                    continue;
+                }
+
+                Variable variable = myModel.getVariable(entry.getKey());
+                BigDecimal smallest = factor.signum() > 0 ? variable.getLowerLimit() : variable.getUpperLimit();
+                BigDecimal largest = factor.signum() > 0 ? variable.getUpperLimit() : variable.getLowerLimit();
+
+                minimum = minimum == null || smallest == null ? null : minimum.add(factor.multiply(smallest));
+                maximum = maximum == null || largest == null ? null : maximum.add(factor.multiply(largest));
+            }
+
+            BigDecimal lower = expression.getLowerLimit();
+            BigDecimal upper = expression.getUpperLimit();
+
+            boolean upperNeeded = upper != null && (maximum == null || maximum.compareTo(upper) > 0);
+            boolean lowerNeeded = lower != null && (minimum == null || minimum.compareTo(lower) < 0);
+
+            if (upperNeeded && maximum == null || lowerNeeded && minimum == null) {
+                throw new IllegalArgumentException("No big-M for the indicator constraint " + expression.getName()
+                        + ": a variable in it has no limit, and the constraint is not bounded");
+            }
+
+            Expression forLower = expression;
+
+            if (upperNeeded && lowerNeeded) {
+                forLower = myModel.newExpression(expression.getName() + "#lower");
+                for (Entry<IntIndex, BigDecimal> entry : expression.getLinearEntrySet()) {
+                    forLower.set(entry.getKey().index, entry.getValue());
+                }
+                forLower.lower(lower);
+                expression.lower(null);
+            } else {
+                if (!upperNeeded) {
+                    expression.upper(null);
+                }
+                if (!lowerNeeded) {
+                    expression.lower(null);
+                }
+            }
+
+            if (upperNeeded) {
+                BigDecimal bigM = maximum.subtract(upper);
+                if (indicator.value() == 1) {
+                    expression.add(binary, bigM);
+                    expression.upper(maximum);
+                } else {
+                    expression.add(binary, bigM.negate());
+                }
+            }
+
+            if (lowerNeeded) {
+                BigDecimal bigM = lower.subtract(minimum);
+                if (indicator.value() == 1) {
+                    forLower.add(binary, bigM.negate());
+                    forLower.lower(minimum);
+                } else {
+                    forLower.add(binary, bigM);
+                }
+            }
         }
     }
 

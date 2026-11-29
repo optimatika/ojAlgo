@@ -145,6 +145,45 @@ class FileFormatTranslationTest extends OptimisationTests {
             """, FileFormat.LP, Sense.MIN, 8.0, 56.0);
 
     /**
+     * Minimised -3, maximised 10. Indicator constraints: x <= 2 when z = 1, x >= 8 when z = 0, and x + y = 4
+     * when w = 1 – an equality, so 2 constraints with a big-M. As ordinary constraints, x <= 2 and x >= 8, the
+     * model would be infeasible. z is an integer variable without bounds, binary as an indicator variable. No
+     * OBJSENSE, so no sense.
+     */
+    private static final Case MPS_WITH_INDICATORS = new Case("""
+            NAME
+            ROWS
+             N  obj
+             L  c1
+             G  c2
+             E  c3
+            COLUMNS
+                x         obj       1
+                x         c1        1
+                x         c2        1
+                x         c3        1
+                y         obj       -1
+                y         c3        1
+                MARKER    'MARKER'  'INTORG'
+                z         obj       4
+                w         obj       -3
+                MARKER    'MARKER'  'INTEND'
+            RHS
+                rhs       c1        2
+                rhs       c2        8
+                rhs       c3        4
+            BOUNDS
+             UP bnd       x         10
+             UP bnd       y         5
+             UP bnd       w         1
+            INDICATORS
+             IF c1        z         1
+             IF c2        z         0
+             IF c3        w         1
+            ENDATA
+            """, FileFormat.MPS, null, -3.0, 10.0);
+
+    /**
      * Minimised 0, maximised 8. Names that MPS has but LP does not: one starting with a digit, and
      * parentheses. No OBJSENSE, so no sense.
      */
@@ -420,9 +459,47 @@ class FileFormatTranslationTest extends OptimisationTests {
         FileFormatTranslationTest.assertTranslations(FLAT_ZINC_WITH_HOLES);
     }
 
+    /**
+     * An indicator constraint x <= 2, with x unbounded above, has no big-M.
+     */
+    @Test
+    void testIndicatorWithoutBigM() {
+
+        String text = """
+                NAME
+                ROWS
+                 N  obj
+                 L  c1
+                COLUMNS
+                    x         obj       1
+                    x         c1        1
+                    z         obj       1
+                RHS
+                    rhs       c1        2
+                BOUNDS
+                 BV bnd       z
+                INDICATORS
+                 IF c1        z         1
+                ENDATA
+                """;
+
+        TestUtils.assertThrows(IllegalArgumentException.class,
+                () -> ExpressionsBasedModel.parse(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)), FileFormat.MPS));
+    }
+
     @Test
     void testMixedInteger() {
         FileFormatTranslationTest.assertTranslations(MILP);
+    }
+
+    @Test
+    void testMixedIntegerWithIndicators() {
+
+        ExpressionsBasedModel model = FileFormatTranslationTest.read("MPS as given", MPS_WITH_INDICATORS.text(), FileFormat.MPS);
+        Variable z = model.getVariables().stream().filter(variable -> "z".equals(variable.getName())).findFirst().orElseThrow();
+        TestUtils.assertTrue("z is binary", z.isBinary());
+
+        FileFormatTranslationTest.assertTranslations(MPS_WITH_INDICATORS);
     }
 
     @Test
