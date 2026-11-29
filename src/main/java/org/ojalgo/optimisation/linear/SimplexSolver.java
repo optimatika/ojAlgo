@@ -2087,7 +2087,7 @@ abstract class SimplexSolver extends LinearSolver {
     /**
      * When the state is OPTIMAL and {@link #myIncrementallyUpdated}: the values of the basic variables are
      * recomputed, if the store can, see {@link SimplexStore#recomputeBasicSolution()}. Are they outside their
-     * bounds (by {@link Optimisation.Options#feasibility})? If so the state is set to APPROXIMATE.
+     * bounds, see {@link #verifyPrimalFeasibility()}? If so the state is set to APPROXIMATE.
      */
     final boolean isRecomputedInfeasible() {
 
@@ -2173,26 +2173,18 @@ abstract class SimplexSolver extends LinearSolver {
     }
 
     /**
-     * Are all basic variables within their bounds, by {@link Optimisation.Options#feasibility}? Violations
-     * are logged.
+     * Are all basic variables within their bounds, by {@link #INFEASIBILITY} – the same test as when the dual
+     * iterations choose a leaving variable? Violations are logged.
      */
     final boolean verifyPrimalFeasibility() {
 
         boolean retVal = true;
 
-        double epsilon = options.feasibility.epsilon();
-
         for (int i = 0, limit = mySimplex.included.length; i < limit; i++) {
-            int j = mySimplex.included[i];
 
-            double value = mySimplex.getCurrentRHS(i);
-
-            double lb = mySimplex.getLowerBound(j);
-            double ub = mySimplex.getUpperBound(j);
-
-            // Check if the value lies within the bounds
-            if (value < lb - epsilon || value > ub + epsilon) {
-                this.log("!PF {}({}) {}, but [{},{}]", j, i, value, lb, ub);
+            if (!INFEASIBILITY.isZero(mySimplex.getInfeasibility(i))) {
+                int j = mySimplex.included[i];
+                this.log("!PF {}({}) {}, but [{},{}]", j, i, mySimplex.getCurrentRHS(i), mySimplex.getLowerBound(j), mySimplex.getUpperBound(j));
                 retVal = false;
             }
         }

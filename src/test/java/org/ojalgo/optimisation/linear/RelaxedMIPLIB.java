@@ -3168,10 +3168,8 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * neos-3734794-moppy — 4317 rows × 4418 columns, 25440 non-zeros, 1914 integer variables. In MIPLIB 2017.
      * <ul>
      * <li>LP relaxation: 5.8920744E+09 (computed: HiGHS and SCIP agree).
-     * <li>ojAlgo, November 2026: the solution is not valid (rows with coefficients of 1E18).
      * </ul>
      */
-    @Tag("unstable")
     @Test
     public void testNeos_3734794_moppy() {
         RelaxedMIPLIB.doTest("neos-3734794-moppy.mps", "5.8920744E+09", null, null);
