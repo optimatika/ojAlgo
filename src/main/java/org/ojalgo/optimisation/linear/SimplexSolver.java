@@ -337,7 +337,7 @@ abstract class SimplexSolver extends LinearSolver {
     /**
      * Reduced costs this small count as zero – dual feasible, not worth entering.
      */
-    private static final NumberContext COST = NumberContext.of(7);
+    private static final NumberContext COST = NumberContext.of(8);
     /**
      * Decides whether a basic variable outside its bounds counts as infeasible. Too loose and a marginally
      * infeasible problem is reported OPTIMAL; too tight and a valid solution's residuals are read as
