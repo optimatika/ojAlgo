@@ -842,7 +842,8 @@ final class SimplexTableauSolver extends LinearSolver {
                 if (myPoint.isPhase2()) {
                     state = State.UNBOUNDED;
                 } else {
-                    state = State.INFEASIBLE;
+                    // The phase-1 objective, a sum of artificial variables, is bounded below by 0
+                    state = State.FAILED;
                 }
 
                 retVal = false;
@@ -851,7 +852,8 @@ final class SimplexTableauSolver extends LinearSolver {
         } else {
 
             if (myPoint.isPhase1()) {
-                state = State.INFEASIBLE;
+                // A negative sum of artificial variables is rounding error, not a proof of infeasibility
+                state = this.infeasibility() < ZERO ? State.FAILED : State.INFEASIBLE;
             } else {
                 state = State.OPTIMAL;
             }
