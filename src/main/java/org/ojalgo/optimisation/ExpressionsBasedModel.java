@@ -2069,37 +2069,11 @@ public final class ExpressionsBasedModel implements Optimisation.Model {
             }
         }
 
-        BigDecimal tmpOldVal = null;
-        BigDecimal tmpDiff = null;
-        BigDecimal tmpNewVal = null;
-
         retVal.setConstant(this.getObjectiveConstant());
 
         for (Expression tmpExpression : myExpressions.values()) {
-
             if (tmpExpression.isObjective()) {
-
-                BigDecimal tmpContributionWeight = tmpExpression.getContributionWeight();
-                boolean tmpNotOne = tmpContributionWeight.compareTo(ONE) != 0; // To avoid multiplication by
-                                                                               // 1.0
-
-                if (tmpExpression.isAnyLinearFactorNonZero()) {
-                    for (IntIndex tmpKey : tmpExpression.getLinearKeySet()) {
-                        tmpOldVal = retVal.get(tmpKey);
-                        tmpDiff = tmpExpression.get(tmpKey);
-                        tmpNewVal = tmpOldVal.add(tmpNotOne ? tmpContributionWeight.multiply(tmpDiff) : tmpDiff);
-                        retVal.doSet(tmpKey, tmpNewVal);
-                    }
-                }
-
-                if (tmpExpression.isAnyQuadraticFactorNonZero()) {
-                    for (IntRowColumn tmpKey : tmpExpression.getQuadraticKeySet()) {
-                        tmpOldVal = retVal.get(tmpKey);
-                        tmpDiff = tmpExpression.get(tmpKey);
-                        tmpNewVal = tmpOldVal.add(tmpNotOne ? tmpContributionWeight.multiply(tmpDiff) : tmpDiff);
-                        retVal.doSet(tmpKey, tmpNewVal);
-                    }
-                }
+                retVal.addContribution(tmpExpression);
             }
         }
 
@@ -2395,8 +2369,9 @@ public final class ExpressionsBasedModel implements Optimisation.Model {
     /**
      * What {@link #minimise()}, {@link #maximise()} and {@link #submit(Optimisation.Sense)} hand back, from
      * the result of a solve: when it has a solution, that is written into the (non-fixed) variables, and the
-     * result then carries the variables' values and the objective function's value there. A solution that
-     * does not match the variables – the model was changed while it was solved – is not written.
+     * result then carries the variables' values. A solution that does not match the variables – the model was
+     * changed while it was solved – is not written. The objective function value is the result's own; only
+     * when that is NaN is it the objective function's value at the variables' values.
      */
     private Optimisation.Result handleResult(final Optimisation.Result result) {
 
@@ -2411,7 +2386,11 @@ public final class ExpressionsBasedModel implements Optimisation.Model {
 
         Optimisation.Result retSolution = this.getVariableValues();
 
-        double retValue = this.objective().evaluate(retSolution).doubleValue();
+        double retValue = result.getValue();
+
+        if (Double.isNaN(retValue)) {
+            retValue = this.objective().evaluate(retSolution).doubleValue();
+        }
 
         return result.withSolution(retSolution).withValue(retValue);
     }
@@ -2531,8 +2510,9 @@ public final class ExpressionsBasedModel implements Optimisation.Model {
                 String resultString = (String) response.get("result");
                 Optimisation.Result result = resultString != null ? Optimisation.Result.parse(resultString) : Optimisation.Result.of(Optimisation.State.FAILED);
 
+                // The value is evaluated with this model: the EBM file has no objective constant
                 if (!future.isCancelled()) {
-                    future.complete(this.handleResult(result));
+                    future.complete(this.handleResult(result.withValue(Double.NaN)));
                 }
             } catch (Exception cause) {
                 future.completeExceptionally(cause);

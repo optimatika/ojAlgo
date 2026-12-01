@@ -1159,8 +1159,8 @@ final class FileFormatMPS {
     }
 
     /**
-     * Each indicator constraint – the row is to hold when the binary variable z has the given value – replaced
-     * by constraints with a big-M, that have the same integer solutions:
+     * Each indicator constraint – the row is to hold when the binary variable z has the given value –
+     * replaced by constraints with a big-M, that have the same integer solutions:
      *
      * <pre>{@code
      *  a x <= u  when z = 1    becomes    a x + M z <= u + M    with M = max(a x) - u
@@ -1170,9 +1170,9 @@ final class FileFormatMPS {
      * }</pre>
      *
      * max(a x) and min(a x) are derived from the limits of the variables. A limit that a x can't exceed is
-     * removed. A row that keeps both its limits, an equality say, becomes 2 constraints: the one for the lower
-     * limit is named as the row followed by "#lower". The indicator variables are made binary – integer, and
-     * within [0, 1].
+     * removed. A row that keeps both its limits, an equality say, becomes 2 constraints: the one for the
+     * lower limit is named as the row followed by "#lower". The indicator variables are made binary –
+     * integer, and within [0, 1].
      *
      * @throws IllegalArgumentException If max(a x) or min(a x) is needed, and is not finite
      */
@@ -1221,8 +1221,8 @@ final class FileFormatMPS {
             boolean lowerNeeded = lower != null && (minimum == null || minimum.compareTo(lower) < 0);
 
             if (upperNeeded && maximum == null || lowerNeeded && minimum == null) {
-                throw new IllegalArgumentException("No big-M for the indicator constraint " + expression.getName()
-                        + ": a variable in it has no limit, and the constraint is not bounded");
+                throw new IllegalArgumentException(
+                        "No big-M for the indicator constraint " + expression.getName() + ": a variable in it has no limit, and the constraint is not bounded");
             }
 
             Expression forLower = expression;

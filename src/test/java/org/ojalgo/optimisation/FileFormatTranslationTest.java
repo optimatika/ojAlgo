@@ -146,9 +146,9 @@ class FileFormatTranslationTest extends OptimisationTests {
 
     /**
      * Minimised -3, maximised 10. Indicator constraints: x <= 2 when z = 1, x >= 8 when z = 0, and x + y = 4
-     * when w = 1 – an equality, so 2 constraints with a big-M. As ordinary constraints, x <= 2 and x >= 8, the
-     * model would be infeasible. z is an integer variable without bounds, binary as an indicator variable. No
-     * OBJSENSE, so no sense.
+     * when w = 1 – an equality, so 2 constraints with a big-M. As ordinary constraints, x <= 2 and x >= 8,
+     * the model would be infeasible. z is an integer variable without bounds, binary as an indicator
+     * variable. No OBJSENSE, so no sense.
      */
     private static final Case MPS_WITH_INDICATORS = new Case("""
             NAME

@@ -27,9 +27,11 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Map;
 
 import org.ojalgo.array.ArrayAnyD;
 import org.ojalgo.array.DenseArray;
+import org.ojalgo.matrix.store.PhysicalStore;
 import org.ojalgo.type.function.OperatorWithException;
 import org.ojalgo.type.keyvalue.EntryPair;
 import org.ojalgo.type.keyvalue.KeyValue;
@@ -102,12 +104,6 @@ public interface DataInterpreter<T> extends DataReader.Deserializer<T>, DataWrit
 
     };
 
-    /**
-     * @deprecated v56 Use one of the other alternatives
-     */
-    @Deprecated
-    DataInterpreter<String> STRING = STRING_UTF;
-
     static <N extends Comparable<N>> DataInterpreter<ArrayAnyD<N>> newIDX(final DenseArray.Factory<N, ?> denseArray) {
 
         ArrayAnyD.Factory<N> factory = ArrayAnyD.factory(denseArray);
@@ -130,26 +126,13 @@ public interface DataInterpreter<T> extends DataReader.Deserializer<T>, DataWrit
 
                 for (long i = 0, limit = data.count(); i < limit; i++) {
                     switch (type) {
-                        case 0x08:
-                            data.set(i, input.readUnsignedByte());
-                            break;
-                        case 0x09:
-                            data.set(i, input.readByte());
-                            break;
-                        case 0x0B:
-                            data.set(i, input.readShort());
-                            break;
-                        case 0x0C:
-                            data.set(i, input.readInt());
-                            break;
-                        case 0x0D:
-                            data.set(i, input.readFloat());
-                            break;
-                        case 0x0E:
-                            data.set(i, input.readDouble());
-                            break;
-                        default:
-                            throw new IllegalArgumentException("Unknown element type!");
+                        case 0x08 -> data.set(i, input.readUnsignedByte());
+                        case 0x09 -> data.set(i, input.readByte());
+                        case 0x0B -> data.set(i, input.readShort());
+                        case 0x0C -> data.set(i, input.readInt());
+                        case 0x0D -> data.set(i, input.readFloat());
+                        case 0x0E -> data.set(i, input.readDouble());
+                        default   -> throw new IllegalArgumentException("Unknown element type!");
                     }
                 }
 
@@ -176,6 +159,41 @@ public interface DataInterpreter<T> extends DataReader.Deserializer<T>, DataWrit
             }
 
         };
+    }
+
+    /**
+     * One array in NumPy's {@code .npy} format - see {@link NumPy} for what is supported. A file holding
+     * {@code None} is read as {@code null}, and {@code null} is written as {@code None}.
+     */
+    static <N extends Comparable<N>> DataInterpreter<ArrayAnyD<N>> newNPY(final DenseArray.Factory<N, ?> denseArray) {
+        return NumPy.newInterpreter(denseArray);
+    }
+
+    /**
+     * One array in NumPy's {@code .npy} format, as a matrix - see {@link NumPy} for what is supported. Only
+     * arrays of rank 0, 1 or 2 can be read. A file holding {@code None} is read as {@code null}, and
+     * {@code null} is written as {@code None}.
+     */
+    static <N extends Comparable<N>> DataInterpreter<PhysicalStore<N>> newNPY(final PhysicalStore.Factory<N, ?> factory) {
+        return NumPy.newInterpreter(factory);
+    }
+
+    /**
+     * NumPy's {@code .npz} format: named arrays, each stored as a {@code .npy} entry in a ZIP archive - see
+     * {@link NumPy} for what is supported. The map is keyed by entry name, without the {@code .npy} suffix,
+     * in archive order, and {@code null} values stand for {@code None}. Reading consumes the input to its
+     * end.
+     */
+    static <N extends Comparable<N>> DataInterpreter<Map<String, ArrayAnyD<N>>> newNPZ(final DenseArray.Factory<N, ?> denseArray) {
+        return NumPy.newArchiveInterpreter(denseArray);
+    }
+
+    /**
+     * NumPy's {@code .npz} format, with the arrays as matrices - see {@link #newNPZ(DenseArray.Factory)} and
+     * {@link NumPy}. Only arrays of rank 0, 1 or 2 can be read.
+     */
+    static <N extends Comparable<N>> DataInterpreter<Map<String, PhysicalStore<N>>> newNPZ(final PhysicalStore.Factory<N, ?> factory) {
+        return NumPy.newArchiveInterpreter(factory);
     }
 
     static <T> DataInterpreter<EntryPair.KeyedPrimitive<KeyValue.Dual<T>>> newScoredDual(final DataInterpreter<T> keyInterpreter) {

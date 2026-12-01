@@ -79,6 +79,29 @@ public class Expression extends ModelEntity<Expression> {
 
     }
 
+    /**
+     * Adds the addend to the factor of the key. A sum that is zero removes the factor. A new factor is the
+     * same as zero plus the addend: the addend with a scale of at least 0.
+     */
+    private static <K> void accumulate(final Map<K, BigDecimal> factors, final K key, final BigDecimal addend) {
+
+        BigDecimal previous;
+        if (addend.signum() != 0) {
+            previous = factors.putIfAbsent(key, addend.scale() < 0 ? addend.setScale(0) : addend);
+        } else {
+            previous = factors.get(key);
+        }
+
+        if (previous != null) {
+            BigDecimal sum = previous.add(addend);
+            if (sum.signum() != 0) {
+                factors.put(key, sum);
+            } else {
+                factors.remove(key);
+            }
+        }
+    }
+
     private BigDecimal myConstant = null;
     private transient boolean myDegenerate = false;
     private transient boolean myInfeasible = false;
@@ -1045,6 +1068,30 @@ public class Expression extends ModelEntity<Expression> {
             for (IntRowColumn quad : myQuadratic.keySet()) {
                 referenced.add(quad.row());
                 referenced.add(quad.column());
+            }
+        }
+    }
+
+    /**
+     * Adds the factors of the expression, times its contribution weight, to the factors of this expression. A
+     * factor that sums to zero is removed. The expression must be one of this expression's model: its
+     * variables are already referenced, and are not referenced again.
+     */
+    final void addContribution(final Expression expression) {
+
+        BigDecimal weight = expression.getContributionWeight();
+        boolean one = weight.compareTo(BigMath.ONE) == 0;
+
+        for (Entry<IntIndex, BigDecimal> entry : expression.myLinear.entrySet()) {
+            Expression.accumulate(myLinear, entry.getKey(), one ? entry.getValue() : weight.multiply(entry.getValue()));
+        }
+
+        if (expression.myQuadratic != null) {
+            for (Entry<IntRowColumn, BigDecimal> entry : expression.myQuadratic.entrySet()) {
+                BigDecimal addend = one ? entry.getValue() : weight.multiply(entry.getValue());
+                if (myQuadratic != null || addend.signum() != 0) {
+                    Expression.accumulate(this.ensureQuadratic(), entry.getKey(), addend);
+                }
             }
         }
     }

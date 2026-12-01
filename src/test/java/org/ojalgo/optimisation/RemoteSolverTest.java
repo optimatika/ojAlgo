@@ -1,5 +1,6 @@
 package org.ojalgo.optimisation;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.util.concurrent.Future;
 
@@ -72,6 +73,27 @@ class RemoteSolverTest extends OptimisationTests {
 
         TestUtils.assertTrue(result.getState().isOptimal());
         TestUtils.assertEquals(20.0, result.getValue(), 1E-6);
+    }
+
+    /**
+     * The model is sent as EBM, which has no objective constant, so the remote solver's value is that of the
+     * objective without it. The value handed back must be the model's own – constant included.
+     */
+    @Test
+    void testSubmitWithObjectiveConstant() throws Exception {
+
+        Optimisation.Environment environment = Optimisation.newEnvironment();
+        environment.setRemoteSolver((data, format, maximize) -> "{\"key\":\"k\",\"status\":\"PENDING\"}",
+                key -> "{\"key\":\"k\",\"status\":\"DONE\",\"result\":\"OPTIMAL 20.0 @ { 4.0, 4.0 }\"}");
+
+        ExpressionsBasedModel model = RemoteSolverTest.buildDietModel(environment);
+        model.addObjectiveConstant(BigDecimal.valueOf(100));
+
+        Optimisation.Result result = model.submit(Optimisation.Sense.MIN).get();
+
+        TestUtils.assertTrue(result.getState().isOptimal());
+        TestUtils.assertEquals(120.0, result.getValue(), 1E-6);
+        TestUtils.assertEquals(model.minimise().getValue(), result.getValue(), 1E-6);
     }
 
     /**

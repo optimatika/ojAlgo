@@ -13,6 +13,10 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 ### Added
 
+#### org.ojalgo.netio
+
+- `NumPy`: reads and writes NumPy's binary array files – `.npy` with one array, and `.npz` with named arrays as the `.npy` entries of a ZIP archive. Arrays are read as `ArrayAnyD`, with the file's shape, or as matrices (`PhysicalStore`) when they have at most 2 dimensions – a 1-dimensional array is then a column. Both byte orders, C and Fortran element order, format versions 1.0–3.0 and the float, integer and boolean element types are read; values are always `double`. Any array or matrix can be written, as `f8` – an `ArrayAnyD` keeps its shape, and a matrix with a single row or column is written as a 1-dimensional array. An absent array, saved as Python's `None`, is read as `null`, and `null` is written that way. `DataInterpreter.newNPY(..)` and `DataInterpreter.newNPZ(..)` do the same with `DataReader` and `DataWriter`.
+
 #### org.ojalgo.optimisation
 
 - FlatZinc, what the MiniZinc compiler gives a solver, as a file format: `ExpressionsBasedModel.FileFormat.FZN` (files ending `.fzn`), reading only. It reads the linear constraints that MiniZinc's linear library (`-Glinear`, the one MiniZinc uses for MIP solvers) leaves in a model. Any other constraint is an error, with its line number – never skipped. A satisfaction problem has no optimisation sense: `getOptimisationSense()` is null until the model is solved.
@@ -32,6 +36,7 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 - `ModelStrategy.markInteger(..)` is called only with each new incumbent – an integer solution better than any found before – not with every integer solution found. It is no longer abstract: by default it passes the solution on to the incumbent listener, if there is one, so a custom strategy that overrides it should call `super`.
 - `ExpressionsBasedModel.getObjective()` now names its expression `obj`, not `OBJECTIVE`. `obj` is the name CPLEX gives an objective function that has none, and the LP and MPS formats now use it for such an objective too – so the objective function of a model written and read back is again the expression `getObjective()` returns.
 - Clearer errors from the LP reader for quadratic terms written the wrong way: a number in front of the brackets (`0.010 [ x ^2 ]`) is told to go inside them, and two numbers multiplied (`2 * 0.002 x * y`) are given as the one number to write instead (`0.004`).
+- The `ConvexSolver` uses the active set solver, rather than ADMM, also for a model with both equality and inequality constraints (variable limits not counted) where the active set solver eliminates the equality constraints with a null space projection – unless that is turned off with `options.convex().projection(false)`. Before, ADMM was used for all but small models and those with many more constraints than variables. QUADCMPC1–3, of qpbenchmark's model predictive control test set, are solved 6–20 times faster: in 9–21 ms rather than 90–200 ms. No model of the Maros-Meszaros test set is affected.
 
 ### Fixed
 

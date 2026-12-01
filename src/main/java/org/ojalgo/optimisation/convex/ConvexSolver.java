@@ -23,7 +23,6 @@ package org.ojalgo.optimisation.convex;
 
 import static org.ojalgo.function.constant.PrimitiveMath.*;
 
-import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -58,6 +57,7 @@ import org.ojalgo.optimisation.UpdatableSolver;
 import org.ojalgo.optimisation.Variable;
 import org.ojalgo.optimisation.linear.LinearSolver;
 import org.ojalgo.scalar.Quadruple;
+import org.ojalgo.scalar.Scalar;
 import org.ojalgo.structure.Access1D;
 import org.ojalgo.structure.Access2D;
 import org.ojalgo.structure.Structure1D.IntIndex;
@@ -614,9 +614,32 @@ public abstract class ConvexSolver extends GenericSolver {
     public static final class ModelIntegration extends ExpressionsBasedModel.Integration<ConvexSolver> {
 
         /**
-         * Unless an algorithm is specified, the active set solver is used for small models, and for models
-         * with many more constraints than variables. ADMM is used for the others. For models that are not too
-         * large, the other algorithm is used as fallback, if the chosen one ends without a solution.
+         * Are there both equality and inequality constraints (not counting variable bounds), so that the
+         * active set solver would eliminate the equality constraints using a null space projection?
+         */
+        private static boolean isProjected(final ExpressionsBasedModel model) {
+
+            if (Boolean.FALSE.equals(model.options.convex().getProjection())) {
+                return false;
+            }
+
+            int nbVars = model.getFreeVariables().size();
+            int nbEqus = (int) model.constraints().filter(c -> c.isEqualityConstraint() && !c.isAnyQuadraticFactorNonZero()).count();
+
+            if (nbEqus <= 0 || nbEqus >= nbVars || !BasePrimitiveSolver.isProjectionPreferred(nbVars, nbEqus)) {
+                return false;
+            }
+
+            return model.constraints()
+                    .anyMatch(c -> !c.isEqualityConstraint() && !c.isAnyQuadraticFactorNonZero() && (c.isLowerConstraint() || c.isUpperConstraint()));
+        }
+
+        /**
+         * Unless an algorithm is specified, the active set solver is used for small models, for models with
+         * many more constraints than variables, and for models with both equality and inequality constraints
+         * (not counting variable bounds) where it would eliminate the equality constraints using a null space
+         * projection. ADMM is used for the others. For models that are not too large, the other algorithm is
+         * used as fallback, if the chosen one ends without a solution.
          */
         @Override
         public ConvexSolver build(final ExpressionsBasedModel model) {
@@ -631,7 +654,7 @@ public abstract class ConvexSolver extends GenericSolver {
 
                 fallback = m <= 2_002 && n <= 2_002;
 
-                if (m > 10 * n || m + n < 826) {
+                if (m > 10 * n || m + n < 826 || ModelIntegration.isProjected(model)) {
                     algorithm = Algorithm.ACTIVE_SET;
                 } else {
                     algorithm = Algorithm.ADMM;
@@ -879,11 +902,13 @@ public abstract class ConvexSolver extends GenericSolver {
 
         if (tmpObjExpr.isAnyQuadraticFactorNonZero()) {
 
+            Scalar.Factory<N> scalar = factory.scalar();
+
             for (IntRowColumn key : tmpObjExpr.getQuadraticKeySet()) {
                 int row = model.indexOfFreeVariable(key.row);
                 int col = model.indexOfFreeVariable(key.column);
 
-                BigDecimal factor = max ? tmpObjExpr.get(key, ADJUSTED_OBJECTIVE).negate() : tmpObjExpr.get(key, ADJUSTED_OBJECTIVE);
+                N factor = scalar.cast(max ? tmpObjExpr.get(key, ADJUSTED_OBJECTIVE).negate() : tmpObjExpr.get(key, ADJUSTED_OBJECTIVE));
 
                 retVal.addObjective(row, col, factor);
                 retVal.addObjective(col, row, factor);
