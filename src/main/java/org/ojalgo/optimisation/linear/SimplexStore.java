@@ -188,7 +188,7 @@ abstract class SimplexStore {
     final double[] edgeWeights;
     /**
      * Optional Ruiz-style scaling installed by the concrete store in
-     * {@link #doneBuilding(LinearSolver.Configuration)}. When non-null, the LP data has been scaled and
+     * {@link #doneBuilding(Optimisation.Options)}. When non-null, the LP data has been scaled and
      * {@link #unscaleSolution(double[])} / {@link #unscaleDuals(double[])} map back to the original space.
      */
     Equilibrator<?> equilibrator = null;
@@ -268,7 +268,7 @@ abstract class SimplexStore {
 
     private <S extends SimplexSolver> S newSolver(final BiFunction<Optimisation.Options, SimplexStore, S> constructor, final Optimisation.Options options,
             final int... basis) {
-        this.doneBuilding(options.linear());
+        this.doneBuilding(options);
         S solver = constructor.apply(options, this);
         if (basis.length > 0) {
             solver.basis(basis);
@@ -387,8 +387,8 @@ abstract class SimplexStore {
 
     /**
      * The simplex' constraints body (including the parts corresponding to slack and artificial variables).
-     * Only for building: a store may release it in {@link #doneBuilding(LinearSolver.Configuration)}, and
-     * then throws {@link IllegalStateException} ({@link RevisedStore} does).
+     * Only for building: a store may release it in {@link #doneBuilding(Optimisation.Options)}, and then
+     * throws {@link IllegalStateException} ({@link RevisedStore} does).
      */
     abstract Mutate2D constraintsBody();
 
@@ -427,11 +427,11 @@ abstract class SimplexStore {
      * solver operations (basis reset, shift, iteration). Subclasses may override to freeze mutable build-time
      * data structures into efficient solve-time representations.
      */
-    void doneBuilding(final LinearSolver.Configuration configuration) {
+    void doneBuilding(final Optimisation.Options options) {
 
         int nbPrims = structure.countModelVariables();
         int nbDuals = m;
-        int nbIters = configuration.getEquilibrationIterations();
+        int nbIters = options.linear().getEquilibrationIterations(options);
 
         if (nbIters <= 0 || nbPrims <= 0 || nbDuals <= 0) {
             equilibrator = null;

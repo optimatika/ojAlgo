@@ -21,6 +21,7 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 - FlatZinc, what the MiniZinc compiler gives a solver, as a file format: `ExpressionsBasedModel.FileFormat.FZN` (files ending `.fzn`), reading only. It reads the linear constraints that MiniZinc's linear library (`-Glinear`, the one MiniZinc uses for MIP solvers) leaves in a model. Any other constraint is an error, with its line number – never skipped. A satisfaction problem has no optimisation sense: `getOptimisationSense()` is null until the model is solved.
 - `IntegerStrategy.ConfigurableStrategy.withIncumbentListener(Consumer<Optimisation.Result>)`: to be told about each new best solution (the incumbent) the `IntegerSolver` finds, as it finds it. It is `ModelStrategy.markInteger(..)` that calls the listener.
+- `Optimisation.Options.equilibration`: the number of Ruiz-style equilibration (scaling) iterations, for all solvers. `null`, the default, leaves it to each solver – ojAlgo's `LinearSolver` does not equilibrate and the ADMM algorithm of its `ConvexSolver` does 5 iterations, as before. `0` turns equilibration off, and a positive number sets the number of iterations. `getConfiguredEquilibration()` returns it only if it is set – external/3rd-party solvers are passed it only then, and otherwise keep their own defaults – and `getEquilibration(int)` returns it or a solver's own default.
 
 ### Changed
 
@@ -37,6 +38,13 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 - `ExpressionsBasedModel.getObjective()` now names its expression `obj`, not `OBJECTIVE`. `obj` is the name CPLEX gives an objective function that has none, and the LP and MPS formats now use it for such an objective too – so the objective function of a model written and read back is again the expression `getObjective()` returns.
 - Clearer errors from the LP reader for quadratic terms written the wrong way: a number in front of the brackets (`0.010 [ x ^2 ]`) is told to go inside them, and two numbers multiplied (`2 * 0.002 x * y`) are given as the one number to write instead (`0.004`).
 - The `ConvexSolver` uses the active set solver, rather than ADMM, also for a model with both equality and inequality constraints (variable limits not counted) where the active set solver eliminates the equality constraints with a null space projection – unless that is turned off with `options.convex().projection(false)`. Before, ADMM was used for all but small models and those with many more constraints than variables. QUADCMPC1–3, of qpbenchmark's model predictive control test set, are solved 6–20 times faster: in 9–21 ms rather than 90–200 ms. No model of the Maros-Meszaros test set is affected.
+- The ADMM algorithm of the `ConvexSolver` does as many equilibration iterations as `Optimisation.Options.equilibration` says, if it is set. It always did 5.
+
+### Deprecated
+
+#### org.ojalgo.optimisation
+
+- `LinearSolver.Configuration.equilibration(int)` – use `Optimisation.Options.equilibration`, that applies to all solvers. If it is set it still takes precedence, for the `LinearSolver`.
 
 ### Fixed
 

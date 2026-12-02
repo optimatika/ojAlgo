@@ -480,9 +480,16 @@ public abstract class LinearSolver extends GenericSolver implements UpdatableSol
 
     public static final class Configuration {
 
+        /**
+         * The number of equilibration iterations when {@link Optimisation.Options#equilibration} is not set –
+         * none. Most test cases are NOT helped by equilibration. But, in some cases it is beneficial, and
+         * then it can make a big difference.
+         */
+        static final int DEFAULT_EQUILIBRATION = 0;
+
         private Boolean myDualOrPrimal = null;
 
-        private int myEquilibrationIterations = 0;
+        private Integer myEquilibrationIterations = null;
 
         /**
          * Force use of the newer (mainly) dual simplex implementation. If you don't specify which to use,
@@ -494,10 +501,12 @@ public abstract class LinearSolver extends GenericSolver implements UpdatableSol
         }
 
         /**
-         * The number of Ruiz-style equilibration iterations to perform. The default is 0, as most test cases
-         * are NOT helped by this. But, in some cases it is beneficial, and then it can make a big difference.
-         * Don't turn this on without measuring if it really helps.
+         * The number of Ruiz-style equilibration iterations to perform.
+         *
+         * @deprecated v58.1 Use {@link Optimisation.Options#equilibration} instead, that applies to all
+         *             solvers. If this is set, it takes precedence (for this solver).
          */
+        @Deprecated
         public Configuration equilibration(final int nbIterations) {
             myEquilibrationIterations = nbIterations;
             return this;
@@ -520,8 +529,16 @@ public abstract class LinearSolver extends GenericSolver implements UpdatableSol
             return myDualOrPrimal;
         }
 
-        int getEquilibrationIterations() {
-            return myEquilibrationIterations;
+        /**
+         * The number of equilibration iterations to do: as set with {@link #equilibration(int)}, else
+         * {@link Optimisation.Options#equilibration}, else {@value #DEFAULT_EQUILIBRATION}.
+         */
+        int getEquilibrationIterations(final Optimisation.Options options) {
+            if (myEquilibrationIterations != null) {
+                return Math.max(0, myEquilibrationIterations.intValue());
+            } else {
+                return options.getEquilibration(DEFAULT_EQUILIBRATION);
+            }
         }
 
     }

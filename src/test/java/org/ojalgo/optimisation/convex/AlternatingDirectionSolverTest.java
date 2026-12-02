@@ -48,6 +48,40 @@ public class AlternatingDirectionSolverTest extends OptimisationConvexTests {
     }
 
     /**
+     * {@link Optimisation.Options#equilibration} sets the number of Ruiz scaling iterations – null (default)
+     * is the solver's own default, 5. Minimising 3x + 6y + (x² + y²) / 4 subject to 1000x + 1000y >= 1000 and
+     * x, y in [-10, 10] gives x = 3.5 and y = -2.5, with or without scaling.
+     */
+    @Test
+    public void testEquilibration() {
+
+        for (int equilibration : new int[] { -10, -1, 0, 1, 20 }) {
+
+            ExpressionsBasedModel model = new ExpressionsBasedModel();
+            Variable x = model.newVariable("x").lower(-10).upper(10).weight(3);
+            Variable y = model.newVariable("y").lower(-10).upper(10).weight(6);
+            model.newExpression("c").set(x, 1000).set(y, 1000).lower(1000);
+            Expression quadratic = model.addExpression("quadratic").weight(1);
+            quadratic.set(x, x, 0.25);
+            quadratic.set(y, y, 0.25);
+
+            model.options.equilibration(equilibration);
+            if (equilibration < 0) {
+                TestUtils.assertTrue(model.options.getConfiguredEquilibration().isEmpty());
+                TestUtils.assertEquals(5, model.options.getEquilibration(5));
+            } else {
+                TestUtils.assertEquals(equilibration, model.options.getConfiguredEquilibration().getAsInt());
+            }
+
+            Result result = model.minimise(ConfiguredIntegration.ADMM);
+
+            TestUtils.assertStateNotLessThanOptimal(result);
+            TestUtils.assertEquals("equilibration " + equilibration, 3.5, result.doubleValue(0), NumberContext.of(6));
+            TestUtils.assertEquals("equilibration " + equilibration, -2.5, result.doubleValue(1), NumberContext.of(6));
+        }
+    }
+
+    /**
      * Convex regression, the convex sequence nearest to a sampled concave function – a smaller version of
      * Maros-Meszaros YAO: min 1/2 |x - c|<sup>2</sup> with c<sub>i</sub> = sin((i + 1) / n), all second
      * differences x<sub>i</sub> - 2 x<sub>i+1</sub> + x<sub>i+2</sub> >= 0, x<sub>0</sub> >= 0.08 and the

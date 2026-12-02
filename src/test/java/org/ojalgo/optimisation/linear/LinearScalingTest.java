@@ -23,7 +23,7 @@ public class LinearScalingTest extends OptimisationLinearTests {
         ExpressionsBasedModel model = ModelFileTest.makeModel("netlib", name, false);
 
         // This is what turns equilibration ON
-        model.options.linear().equilibration(10);
+        model.options.equilibration(10);
 
         if (DEBUG) {
             model.options.debug(LinearSolver.class);

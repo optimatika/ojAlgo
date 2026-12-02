@@ -39,7 +39,7 @@ import org.ojalgo.type.context.NumberContext;
  * <li>dense + primal → {@code DenseTableau} via {@link SimplexTableauSolver}
  * <li>sparse + primal → {@code SparseTableau} via {@link SimplexTableauSolver}
  * </ul>
- * Scaling is opt-in, so each test explicitly enables it via {@code options.linear().equilibration(10)}.
+ * Scaling is opt-in, so each test explicitly enables it via {@code options.equilibration = 10}.
  * <p>
  * Two patterns are intentionally narrow regression tests for bug classes we've hit:
  * <ul>
@@ -104,7 +104,7 @@ public class ScalingConsistencyTest extends OptimisationLinearTests {
             model.options.linear().primal();
         }
         // Force scaling on with a non-trivial iteration count regardless of the auto-gate.
-        model.options.linear().equilibration(10);
+        model.options.equilibration(10);
     }
 
     /**

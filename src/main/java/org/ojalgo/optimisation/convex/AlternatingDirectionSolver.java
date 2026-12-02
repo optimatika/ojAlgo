@@ -279,7 +279,8 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
         static final double RHO_TOL = 1E-4;
 
         /**
-         * Number of internal Ruiz scaling iterations to apply.
+         * Number of internal Ruiz scaling iterations to apply, when
+         * {@link Optimisation.Options#equilibration} is not set.
          */
         static final int SCALING_ITERATIONS = 5;
 
@@ -1015,7 +1016,7 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
 
         myData = data;
         myStructure = structure;
-        myScaling = new RuizScaling(Configuration.SCALING_ITERATIONS, data);
+        myScaling = new RuizScaling(options.getEquilibration(Configuration.SCALING_ITERATIONS), data);
         myWork = new Work(data);
         mySolution = new Solution(data);
 

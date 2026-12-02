@@ -102,8 +102,8 @@ abstract class SimplexTableau extends SimplexStore implements Access2D<Double>, 
     private transient Primitive1D myConstraintsRHS = null;
     private transient Primitive1D myObjective = null;
     /**
-     * A copy of the constraints' RHS, made in {@link #doneBuilding(LinearSolver.Configuration)}. The RHS of
-     * the tableau changes with every pivot and shift.
+     * A copy of the constraints' RHS, made in {@link #doneBuilding(Optimisation.Options)}. The RHS of the
+     * tableau changes with every pivot and shift.
      */
     private double[] myOriginalRHS = null;
     private final double[] mySolutionShift;
@@ -259,9 +259,9 @@ abstract class SimplexTableau extends SimplexStore implements Access2D<Double>, 
     }
 
     @Override
-    void doneBuilding(final LinearSolver.Configuration configuration) {
+    void doneBuilding(final Optimisation.Options options) {
 
-        super.doneBuilding(configuration);
+        super.doneBuilding(options);
 
         Primitive1D constraintsRHS = this.constraintsRHS();
         myOriginalRHS = new double[m];

@@ -130,9 +130,8 @@ public class OptimalityCertificateTest extends OptimisationTests {
                 TestUtils.assertTrue(id + " dual value at an upper limit " + entity.getName(), minimised < accuracy.epsilon());
             }
 
-            if (entity instanceof Expression) {
+            if (entity instanceof Expression expression) {
 
-                Expression expression = (Expression) entity;
                 double activity = 0.0;
                 for (IntIndex key : expression.getLinearKeySet()) {
                     double factor = expression.doubleValue(key, false);
@@ -424,6 +423,17 @@ public class OptimalityCertificateTest extends OptimisationTests {
         return solver.solve();
     }
 
+    /**
+     * The model of the given maker, with {@link Optimisation.Options#equilibration} set.
+     */
+    private static Function<Double, ExpressionsBasedModel> withEquilibration(final Function<Double, ExpressionsBasedModel> maker, final int equilibration) {
+        return sign -> {
+            ExpressionsBasedModel model = maker.apply(sign);
+            model.options.equilibration(equilibration);
+            return model;
+        };
+    }
+
     @Test
     public void testInteger() {
 
@@ -457,6 +467,21 @@ public class OptimalityCertificateTest extends OptimisationTests {
         }
     }
 
+    /**
+     * A model with {@link Optimisation.Options#equilibration} set – off (0) and on (5 iterations). It is well
+     * scaled, so that it is solved either way – this checks that the integrations that pass the option on to
+     * their solvers do that without trouble. (Without equilibration some solvers fail to solve the
+     * {@link #testLinearScaled() scaled model} accurately.)
+     */
+    @Test
+    public void testLinearEquilibration() {
+        for (int equilibration : new int[] { 0, 5 }) {
+            this.doTest("LP", this.getLinearIntegrations(), false, "equilibration " + equilibration,
+                    OptimalityCertificateTest.withEquilibration(OptimalityCertificateTest::makeImpliedBound, equilibration), this.getAccuracy(),
+                    this.getComplementarityAccuracy());
+        }
+    }
+
     @Test
     public void testLinearInfeasible() {
         this.doTestInfeasible("LP", this.getLinearIntegrations(), false, false);
@@ -482,6 +507,18 @@ public class OptimalityCertificateTest extends OptimisationTests {
         for (int c = 0; c < makers.length; c++) {
             this.doTest("QCQP", this.getQuadraticConstraintIntegrations(), false, "case " + c, makers[c], this.getQuadraticConstraintAccuracy(),
                     this.getQuadraticConstraintAccuracy());
+        }
+    }
+
+    /**
+     * As {@link #testLinearEquilibration()}, with a quadratic objective.
+     */
+    @Test
+    public void testQuadraticEquilibration() {
+        for (int equilibration : new int[] { 0, 5 }) {
+            this.doTest("QP", this.getQuadraticIntegrations(), true, "equilibration " + equilibration,
+                    OptimalityCertificateTest.withEquilibration(OptimalityCertificateTest::makeImpliedBound, equilibration), this.getAccuracy(),
+                    this.getComplementarityAccuracy());
         }
     }
 

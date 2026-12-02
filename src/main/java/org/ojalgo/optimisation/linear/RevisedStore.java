@@ -37,6 +37,7 @@ import org.ojalgo.matrix.store.R064CSR;
 import org.ojalgo.matrix.store.R064Store;
 import org.ojalgo.matrix.store.RowsSupplier;
 import org.ojalgo.optimisation.Equilibrator;
+import org.ojalgo.optimisation.Optimisation;
 import org.ojalgo.optimisation.linear.SimplexSolver.EnterInfo;
 import org.ojalgo.optimisation.linear.SimplexSolver.ExitInfo;
 import org.ojalgo.optimisation.linear.SimplexSolver.IterDescr;
@@ -66,7 +67,7 @@ final class RevisedStore extends SimplexStore {
      * unit-vector basis structure is preserved.
      * <p>
      * Operates on the build-time {@link #myConstraintsBody} ({@link RowsSupplier}). Must run before the
-     * matrix is frozen to {@link #myConstraintsCSC} in {@link #doneBuilding(LinearSolver.Configuration)}.
+     * matrix is frozen to {@link #myConstraintsCSC} in {@link #doneBuilding(Optimisation.Options)}.
      */
     static final class Scaling extends Equilibrator<RevisedStore> {
 
@@ -229,20 +230,20 @@ final class RevisedStore extends SimplexStore {
 
     /**
      * Complete constraint matrix A (all variables). Mutable during build; frozen to {@link #myConstraintsCSC}
-     * and {@link #myConstraintsCSR}, and released, in {@link #doneBuilding(LinearSolver.Configuration)}.
+     * and {@link #myConstraintsCSR}, and released, in {@link #doneBuilding(Optimisation.Options)}.
      */
     private RowsSupplier<Double> myConstraintsBody;
 
     /**
      * Frozen compressed-sparse-column form of the constraint matrix. Created from {@link #myConstraintsBody}
-     * in {@link #doneBuilding(LinearSolver.Configuration)} and used for all column-access operations during
-     * the solve loop.
+     * in {@link #doneBuilding(Optimisation.Options)} and used for all column-access operations during the
+     * solve loop.
      */
     private R064CSC myConstraintsCSC;
 
     /**
      * Row-wise copy of the constraint matrix, for the row-wise PRICE. Created in
-     * {@link #doneBuilding(LinearSolver.Configuration)}.
+     * {@link #doneBuilding(Optimisation.Options)}.
      */
     private R064CSR myConstraintsCSR;
 
@@ -254,8 +255,7 @@ final class RevisedStore extends SimplexStore {
 
     /**
      * Inverse of the current basis matrix B^(-1). Maintained and updated using factorization techniques.
-     * Updated when the basis changes or is reset. Created in
-     * {@link #doneBuilding(LinearSolver.Configuration)}.
+     * Updated when the basis changes or is reset. Created in {@link #doneBuilding(Optimisation.Options)}.
      */
     private BasisRepresentation myInvBasis;
 
@@ -597,9 +597,9 @@ final class RevisedStore extends SimplexStore {
     }
 
     @Override
-    void doneBuilding(final LinearSolver.Configuration configuration) {
+    void doneBuilding(final Optimisation.Options options) {
 
-        super.doneBuilding(configuration);
+        super.doneBuilding(options);
 
         myConstraintsCSC = myConstraintsBody.toCSC();
         myConstraintsCSR = myConstraintsBody.toCSR();

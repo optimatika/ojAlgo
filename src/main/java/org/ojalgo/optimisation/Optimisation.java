@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntSupplier;
@@ -512,6 +513,21 @@ public interface Optimisation {
         public NumberContext degeneracy = NumberContext.of(14);
 
         /**
+         * The number of Ruiz-style equilibration (scaling) iterations a solver does before it starts:
+         * <ul>
+         * <li>{@code null} (default) — each solver's own default. ojAlgo's {@link LinearSolver} does not
+         * equilibrate, and the ADMM algorithm of its {@link ConvexSolver} does 5 iterations.
+         * External/3rd-party solvers keep their own defaults.
+         * <li>{@code 0} — no equilibration.
+         * <li>{@code n > 0} — n iterations, or at most n with a solver that stops when it has converged. A
+         * 3rd-party solver whose scaling has no iteration count just has it turned on.
+         * </ul>
+         * Equilibration often helps with badly scaled models, but not always – measure before changing it.
+         * External/3rd-party solvers get it with {@link #getConfiguredEquilibration()}.
+         */
+        private int myEquilibration = -1;
+
+        /**
          * Enables experimental features. Unless you know exactly what this turns on for the specific version
          * you're using, leave it {@code false}.
          */
@@ -656,6 +672,24 @@ public interface Optimisation {
             return this;
         }
 
+        public Options equilibration(final int equilibration) {
+            myEquilibration = equilibration;
+            return this;
+        }
+
+        /**
+         * The number of {@link #equilibration} iterations, but only if it is configured (not null) – a
+         * negative number is 0. External/3rd-party solvers are passed it only then, and otherwise keep their
+         * own defaults. ojAlgo's own solvers use {@link #getEquilibration(int)}.
+         */
+        public OptionalInt getConfiguredEquilibration() {
+            if (myEquilibration < 0) {
+                return OptionalInt.empty();
+            } else {
+                return OptionalInt.of(myEquilibration);
+            }
+        }
+
         /**
          * The {@link #feasibility} tolerance, but only if it is different from the default.
          * External/3rd-party solvers are passed it only then, as a requirement to achieve - not as internal
@@ -683,6 +717,14 @@ public interface Optimisation {
             } else {
                 return Optional.of(gap);
             }
+        }
+
+        /**
+         * The number of {@link #equilibration} iterations, if it is configured (a negative number is 0), else
+         * the given solver specific default.
+         */
+        public int getEquilibration(final int solverDefault) {
+            return this.getConfiguredEquilibration().orElse(solverDefault);
         }
 
         /**
