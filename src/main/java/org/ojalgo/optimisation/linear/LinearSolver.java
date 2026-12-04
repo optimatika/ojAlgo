@@ -632,7 +632,9 @@ public abstract class LinearSolver extends GenericSolver implements UpdatableSol
 
             Function<LinearStructure, SimplexStore> storeFactory = SimplexStore.newStoreFactory(options);
 
-            return SimplexSolver.build(model, storeFactory).newPhasedSimplexSolver(options);
+            boolean solverOnlyBounds = ExpressionsBasedModel.Integration.isSwitch(model, ExpressionsBasedModel.IntegrationProperty.SOLVER_ONLY_BOUNDS);
+
+            return SimplexSolver.build(model, storeFactory, solverOnlyBounds).newPhasedSimplexSolver(options);
         }
 
         @Override

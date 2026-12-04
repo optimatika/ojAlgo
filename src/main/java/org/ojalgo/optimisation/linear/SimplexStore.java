@@ -884,8 +884,7 @@ abstract class SimplexStore {
 
     /**
      * Recompute the values of the basic variables, from the right-hand side and the values of the non-basic
-     * variables, with the current basis representation. The default does nothing: a tableau has no other
-     * source for them.
+     * variables, with the current basis representation. The default does nothing.
      */
     void recomputeBasicSolution() {}
 
@@ -1056,6 +1055,17 @@ abstract class SimplexStore {
                 solution[j] /= dualScale[homeRow];
             }
         }
+    }
+
+    /**
+     * Undo a pivot that made the basis singular, see {@link #isBasisSingular()}: the variable that entered is
+     * at the bound it came from again, and the variable that left is basic again. The default does nothing: a
+     * tableau is never singular.
+     *
+     * @return true if the pivot was undone
+     */
+    boolean undoPivot(final IterDescr iteration) {
+        return false;
     }
 
     final void update(final int exit, final int exclEnter) {

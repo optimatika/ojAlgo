@@ -541,6 +541,19 @@ final class DenseTableau extends SimplexTableau {
     }
 
     @Override
+    void resetRHS(final double[] weights, final double objective) {
+        for (int i = 0; i < m; i++) {
+            double[] row = myTableau[i];
+            double sum = ZERO;
+            for (int j = 0; j < n; j++) {
+                sum += row[j] * weights[j];
+            }
+            row[n] = sum;
+        }
+        myTableau[m][n] = objective;
+    }
+
+    @Override
     void shiftCost(final int je, final double shift) {
         myPhase1Row[excluded[je]] += shift;
     }

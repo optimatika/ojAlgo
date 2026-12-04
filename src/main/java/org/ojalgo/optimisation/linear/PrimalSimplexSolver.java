@@ -47,7 +47,7 @@ final class PrimalSimplexSolver extends SimplexSolver {
 
         IterDescr iteration = this.prepareToIterate(true);
 
-        this.doPrimalIterations(iteration, true);
+        this.doPrimalIterations(iteration, true, false);
 
         if (state.isOptimal() && !this.isPrimalFeasible()) {
             state = Optimisation.State.FAILED;

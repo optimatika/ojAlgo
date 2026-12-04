@@ -603,10 +603,14 @@ public final class SparseLU extends AbstractDecomposition<Double, R064Store> imp
         private final int[] myMark;
         /**
          * The pattern of the factorised matrix, row-wise: the column indices of row i's nonzeros are
-         * {@code myPatternPosition[myPatternStart[i]]} to {@code myPatternPosition[myPatternStart[i + 1]]}.
+         * {@code myPatternPosition[myPatternStart[i]]} to {@code myPatternPosition[myPatternStart[i + 1]]},
+         * and their values are at the same indices in {@link #myPatternValue}. Looking a value up in the
+         * column-wise matrix instead means searching the column – with dense columns and dense rows that
+         * dominates the factorisation.
          */
         private int[] myPatternPosition = new int[16];
         private final int[] myPatternStart;
+        private double[] myPatternValue = new double[16];
         /**
          * The pivot chosen by {@link #selectPivot()}: its row, column index and value.
          */
@@ -830,7 +834,7 @@ public final class SparseLU extends AbstractDecomposition<Double, R064Store> imp
                 for (int q = myPatternStart[r], limit = myPatternStart[r + 1]; q < limit; q++) {
                     int j2 = myPatternPosition[q];
                     if (sequence.slotOfPosition[j2] < 0) {
-                        this.addU(k, j2, matrix.doubleValue(r, columns[j2]));
+                        this.addU(k, j2, myPatternValue[q]);
                         if (--myColumns.count[j2] == 1) {
                             myQueue[tail++] = j2;
                         }
@@ -861,14 +865,15 @@ public final class SparseLU extends AbstractDecomposition<Double, R064Store> imp
                     continue;
                 }
                 int j = -1;
+                double pivot = ZERO;
                 for (int q = myPatternStart[i], limit = myPatternStart[i + 1]; q < limit; q++) {
                     if (sequence.slotOfPosition[myPatternPosition[q]] < 0) {
                         j = myPatternPosition[q];
+                        pivot = myPatternValue[q];
                         break;
                     }
                 }
                 int column = columns[j];
-                double pivot = matrix.doubleValue(i, column);
                 sequence.set(k, i, j, pivot);
                 int begin = lower.size;
                 for (int p = matrix.pointers[column], limit = matrix.pointers[column + 1]; p < limit; p++) {
@@ -1124,12 +1129,15 @@ public final class SparseLU extends AbstractDecomposition<Double, R064Store> imp
                 myPatternStart[i + 1] = myPatternStart[i] + myRows.count[i];
             }
             myPatternPosition = COPY.grow(myPatternPosition, nonzeros);
+            myPatternValue = COPY.grow(myPatternValue, nonzeros);
             System.arraycopy(myPatternStart, 0, myMark, 0, myRowDim);
             for (int j = 0; j < myColDim; j++) {
                 int column = columns[j];
                 for (int p = matrix.pointers[column], limit = matrix.pointers[column + 1]; p < limit; p++) {
                     if (matrix.values[p] != ZERO) {
-                        myPatternPosition[myMark[matrix.indices[p]]++] = j;
+                        int q = myMark[matrix.indices[p]]++;
+                        myPatternPosition[q] = j;
+                        myPatternValue[q] = matrix.values[p];
                     }
                 }
             }

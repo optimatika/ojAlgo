@@ -250,7 +250,8 @@ public abstract class IntermediateSolver implements Optimisation.Solver {
     /**
      * Re-apply the bounds set via {@link #update(int, double, double)} to a freshly generated solver. Bounds
      * of variables that are not present in the solver (eliminated by presolve) cannot be applied and are
-     * dropped.
+     * dropped. While generating it the model is flagged with
+     * {@link ExpressionsBasedModel.IntegrationProperty#SOLVER_ONLY_BOUNDS}, so that the solver accepts them.
      */
     private void applySolverOnlyBounds() {
 
@@ -298,7 +299,9 @@ public abstract class IntermediateSolver implements Optimisation.Solver {
 
     protected final Optimisation.Solver getSolver() {
         if (mySolver == null) {
+            myModel.setIntegrationSwitch(ExpressionsBasedModel.IntegrationProperty.SOLVER_ONLY_BOUNDS, !mySolverOnlyBounds.isEmpty());
             mySolver = this.generateSolver(myModel);
+            myModel.setIntegrationSwitch(ExpressionsBasedModel.IntegrationProperty.SOLVER_ONLY_BOUNDS, false);
             this.applySolverOnlyBounds();
         }
         return mySolver;

@@ -23,7 +23,6 @@ package org.ojalgo.optimisation.linear;
 
 import static org.ojalgo.function.constant.PrimitiveMath.*;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -31,6 +30,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 import org.ojalgo.array.ArrayR064;
 import org.ojalgo.array.operation.IndexOf;
@@ -398,6 +398,13 @@ abstract class SimplexSolver extends LinearSolver {
      */
     private static final int PRIMAL_ROUNDS = 10;
     /**
+     * How far from its other bound a provisional bound is placed, see
+     * {@link #placeAtProvisionalBound(int, double)}: this many times max(1, |other bound|). Too close and the
+     * provisional bound is often still active when the iterations are done, too far and the values of the
+     * basic variables lose accuracy.
+     */
+    private static final double PROVISIONAL_BOUND = 1E8;
+    /**
      * Slack added to the primal ratio-test numerators, bounding how far a basic variable may drift outside
      * its bounds in a single pivot. Distinct from {@link #INFEASIBILITY}, which decides whether such a drift
      * counts as infeasible at all.
@@ -415,16 +422,32 @@ abstract class SimplexSolver extends LinearSolver {
     private static final int REPEATED_STATES = 100;
     /**
      * The dual iterations perturb the costs, see {@link #perturbCosts()}, once this many pivots have not
-     * moved the dual objective forward. In phase 1 the limit is at least the number of constraints.
+     * moved the dual objective forward. In phase 1 the costs are perturbed from the start. The primal
+     * iterations perturb the bounds, see {@link #perturbBounds()}, after at least as many consecutive pivots
+     * that did not move the primal solution as there are constraints. Long degenerate stretches that end by
+     * themselves are common, and perturbing them makes the path longer.
      */
     private static final int STALLED_PIVOTS = 10;
 
     /**
-     * Between 1 and 2 times {@link #PERTURBATION} times (1 + |reducedCost|). The factor in [1, 2) is a fixed
-     * pseudo-random function of the column index, so that equal costs become different, but the same problem
-     * is always perturbed the same way.
+     * Any variable declared integer, fixed or not, also in a relaxed model: then the LP is part of a
+     * branch-and-bound, where its variables are updated, and no column singletons are substituted out.
      */
-    private static double perturbation(final int column, final double reducedCost) {
+    private static boolean isAnyInteger(final ExpressionsBasedModel model) {
+        for (Variable variable : model.getVariables()) {
+            if (variable.isInteger()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Between 1 and 2 times {@link #PERTURBATION} times (1 + |value|), where the value is a reduced cost or a
+     * bound. The factor in [1, 2) is a fixed pseudo-random function of the column index, so that equal values
+     * become different, but the same problem is always perturbed the same way.
+     */
+    private static double perturbation(final int column, final double value) {
 
         long hash = (column + 1L) * 0x9E3779B97F4A7C15L;
         hash ^= hash >>> 31;
@@ -433,41 +456,110 @@ abstract class SimplexSolver extends LinearSolver {
 
         double factor = ONE + (hash >>> 11) * 0x1.0p-53;
 
-        return PERTURBATION * (ONE + Math.abs(reducedCost)) * factor;
+        return PERTURBATION * (ONE + Math.abs(value)) * factor;
+    }
+
+    private static void setRow(final Mutate2D body, final int row, final int[] columns, final double[] coefficients) {
+        for (int k = 0; k < columns.length; k++) {
+            body.set(row, columns[k], coefficients[k]);
+        }
     }
 
     static <S extends SimplexStore> S build(final ExpressionsBasedModel model, final Function<LinearStructure, S> factory) {
+        return SimplexSolver.build(model, factory, false);
+    }
+
+    /**
+     * Builds the simplex from the model's free variables and constraints. If no variable is integer, and the
+     * solver will not be given other bounds than the model's, column singletons are substituted out first,
+     * see {@link ColumnSingletons}.
+     *
+     * @param solverOnlyBounds The solver will be given bounds the model does not have, see
+     *                         {@link ExpressionsBasedModel.IntegrationProperty#SOLVER_ONLY_BOUNDS}
+     */
+    static <S extends SimplexStore> S build(final ExpressionsBasedModel model, final Function<LinearStructure, S> factory, final boolean solverOnlyBounds) {
 
         Set<IntIndex> fixedVariables = model.getFixedVariables();
         List<Variable> freeVariables = model.getFreeVariables();
 
-        List<Expression> equalConstraints = new ArrayList<>();
-        List<Expression> lowerConstraints = new ArrayList<>();
-        List<Expression> upperConstraints = new ArrayList<>();
+        int nbProbVars = freeVariables.size();
 
-        model.constraints().map(constraint -> constraint.compensate(fixedVariables)).forEach(constraint -> {
-            if (constraint.isEqualityConstraint()) {
-                equalConstraints.add(constraint);
-            } else {
-                if (constraint.isLowerConstraint()) {
-                    lowerConstraints.add(constraint);
-                }
-                if (constraint.isUpperConstraint()) {
-                    upperConstraints.add(constraint);
-                }
-            }
-        });
+        double[] varLower = new double[nbProbVars];
+        double[] varUpper = new double[nbProbVars];
+        for (int j = 0; j < nbProbVars; j++) {
+            Variable variable = freeVariables.get(j);
+            varLower[j] = variable.getLowerLimit(ADJUSTED_BOUNDS, NEGATIVE_INFINITY);
+            varUpper[j] = variable.getUpperLimit(ADJUSTED_BOUNDS, POSITIVE_INFINITY);
+        }
 
         Expression objective = model.objective().compensate(fixedVariables);
+        boolean negate = model.getOptimisationSense() == Optimisation.Sense.MAX;
+        double[] cost = new double[nbProbVars];
+        for (IntIndex key : objective.getLinearKeySet()) {
+            double weight = objective.doubleValue(key, ADJUSTED_OBJECTIVE);
+            cost[model.indexOfFreeVariable(key)] = negate ? -weight : weight;
+        }
 
-        int nbUpConstr = upperConstraints.size();
-        int nbLoConstr = lowerConstraints.size();
-        int nbEqConstr = equalConstraints.size();
+        List<Expression> constraints = model.constraints().map(constraint -> constraint.compensate(fixedVariables)).collect(Collectors.toList());
+        int nbRows = constraints.size();
 
-        int nbProbVars = freeVariables.size();
+        int[][] rowColumns = new int[nbRows][];
+        double[][] rowCoefficients = new double[nbRows][];
+        double[] rowLower = new double[nbRows];
+        double[] rowUpper = new double[nbRows];
+
+        for (int r = 0; r < nbRows; r++) {
+            Expression constraint = constraints.get(r);
+            Set<IntIndex> keys = constraint.getLinearKeySet();
+            int[] columns = new int[keys.size()];
+            double[] coefficients = new double[keys.size()];
+            int k = 0;
+            for (IntIndex key : keys) {
+                columns[k] = model.indexOfFreeVariable(key);
+                coefficients[k] = constraint.doubleValue(key, ADJUSTED_CONSTRAINTS);
+                k++;
+            }
+            rowColumns[r] = columns;
+            rowCoefficients[r] = coefficients;
+            if (constraint.isEqualityConstraint()) {
+                rowLower[r] = rowUpper[r] = constraint.getUpperLimit(ADJUSTED_CONSTRAINTS, ZERO);
+            } else {
+                rowLower[r] = constraint.isLowerConstraint() ? constraint.getLowerLimit(ADJUSTED_CONSTRAINTS, NEGATIVE_INFINITY) : NEGATIVE_INFINITY;
+                rowUpper[r] = constraint.isUpperConstraint() ? constraint.getUpperLimit(ADJUSTED_CONSTRAINTS, POSITIVE_INFINITY) : POSITIVE_INFINITY;
+            }
+        }
+
+        ColumnSingletons singletons = solverOnlyBounds || SimplexSolver.isAnyInteger(model) ? null
+                : ColumnSingletons.of(constraints, rowColumns, rowCoefficients, rowLower, rowUpper, cost, varLower, varUpper);
+
+        int[] upperRows = new int[nbRows];
+        int[] lowerRows = new int[nbRows];
+        int[] equalRows = new int[nbRows];
+        int nbUpConstr = 0;
+        int nbLoConstr = 0;
+        int nbEqConstr = 0;
+
+        for (int r = 0; r < nbRows; r++) {
+            if (singletons != null && singletons.isRemoved(r)) {
+                continue;
+            }
+            Expression constraint = constraints.get(r);
+            if (constraint.isEqualityConstraint()) {
+                equalRows[nbEqConstr++] = r;
+            } else {
+                if (constraint.isLowerConstraint()) {
+                    lowerRows[nbLoConstr++] = r;
+                }
+                if (constraint.isUpperConstraint()) {
+                    upperRows[nbUpConstr++] = r;
+                }
+            }
+        }
+
         int nbSlckVars = nbUpConstr + nbLoConstr;
 
         LinearStructure structure = new LinearStructure(true, nbUpConstr + nbLoConstr, nbEqConstr, nbProbVars, 0, 0, nbSlckVars);
+        structure.columnSingletons = singletons;
 
         S simplex = factory.apply(structure);
         double[] lowerBounds = simplex.getLowerBounds();
@@ -478,59 +570,50 @@ abstract class SimplexSolver extends LinearSolver {
         Mutate1D mtrxC = simplex.objective();
 
         for (int i = 0; i < nbUpConstr; i++) {
-            Expression expression = upperConstraints.get(i);
-            for (IntIndex key : expression.getLinearKeySet()) {
-                int column = model.indexOfFreeVariable(key);
-                double factor = expression.doubleValue(key, ADJUSTED_CONSTRAINTS);
-                mtrxA.set(i, column, factor);
-            }
+            int r = upperRows[i];
+            SimplexSolver.setRow(mtrxA, i, rowColumns[r], rowCoefficients[r]);
             mtrxA.set(i, nbProbVars + i, ONE);
-            mtrxB.set(i, expression.getUpperLimit(ADJUSTED_CONSTRAINTS, POSITIVE_INFINITY));
+            mtrxB.set(i, rowUpper[r]);
             lowerBounds[nbProbVars + i] = ZERO;
             upperBounds[nbProbVars + i] = POSITIVE_INFINITY;
-            structure.setConstraintMap(i, expression, ConstraintType.UPPER, false, ADJUSTED_CONSTRAINTS);
+            structure.setConstraintMap(i, constraints.get(r), ConstraintType.UPPER, false, ADJUSTED_CONSTRAINTS);
         }
 
         for (int i = 0; i < nbLoConstr; i++) {
-            Expression expression = lowerConstraints.get(i);
-            for (IntIndex key : expression.getLinearKeySet()) {
-                int column = model.indexOfFreeVariable(key);
-                double factor = expression.doubleValue(key, ADJUSTED_CONSTRAINTS);
-                mtrxA.set(nbUpConstr + i, column, factor);
-            }
+            int r = lowerRows[i];
+            SimplexSolver.setRow(mtrxA, nbUpConstr + i, rowColumns[r], rowCoefficients[r]);
             mtrxA.set(nbUpConstr + i, nbProbVars + nbUpConstr + i, ONE);
-            mtrxB.set(nbUpConstr + i, expression.getLowerLimit(ADJUSTED_CONSTRAINTS, NEGATIVE_INFINITY));
+            mtrxB.set(nbUpConstr + i, rowLower[r]);
             lowerBounds[nbProbVars + nbUpConstr + i] = NEGATIVE_INFINITY;
             upperBounds[nbProbVars + nbUpConstr + i] = ZERO;
-            structure.setConstraintMap(nbUpConstr + i, expression, ConstraintType.LOWER, true, ADJUSTED_CONSTRAINTS);
+            structure.setConstraintMap(nbUpConstr + i, constraints.get(r), ConstraintType.LOWER, true, ADJUSTED_CONSTRAINTS);
         }
 
         for (int i = 0; i < nbEqConstr; i++) {
-            Expression expression = equalConstraints.get(i);
-            for (IntIndex key : expression.getLinearKeySet()) {
-                int column = model.indexOfFreeVariable(key);
-                double factor = expression.doubleValue(key, ADJUSTED_CONSTRAINTS);
-                mtrxA.set(nbUpConstr + nbLoConstr + i, column, factor);
-            }
+            int r = equalRows[i];
+            SimplexSolver.setRow(mtrxA, nbUpConstr + nbLoConstr + i, rowColumns[r], rowCoefficients[r]);
             mtrxA.set(nbUpConstr + nbLoConstr + i, nbProbVars + nbSlckVars + i, ONE);
-            mtrxB.set(nbUpConstr + nbLoConstr + i, expression.getUpperLimit(ADJUSTED_CONSTRAINTS, ZERO));
+            mtrxB.set(nbUpConstr + nbLoConstr + i, rowUpper[r]);
             lowerBounds[nbProbVars + nbSlckVars + i] = ZERO;
             upperBounds[nbProbVars + nbSlckVars + i] = ZERO;
-            structure.setConstraintMap(nbUpConstr + nbLoConstr + i, expression, ConstraintType.EQUALITY, false, ADJUSTED_CONSTRAINTS);
+            structure.setConstraintMap(nbUpConstr + nbLoConstr + i, constraints.get(r), ConstraintType.EQUALITY, false, ADJUSTED_CONSTRAINTS);
         }
 
         for (int i = 0; i < nbProbVars; i++) {
-            Variable variable = freeVariables.get(i);
-            lowerBounds[i] = variable.getLowerLimit(ADJUSTED_BOUNDS, NEGATIVE_INFINITY);
-            upperBounds[i] = variable.getUpperLimit(ADJUSTED_BOUNDS, POSITIVE_INFINITY);
-            structure.positivePartVariables[i] = model.indexOf(variable);
+            lowerBounds[i] = varLower[i];
+            upperBounds[i] = varUpper[i];
+            structure.positivePartVariables[i] = model.indexOf(freeVariables.get(i));
+        }
+
+        if (singletons != null) {
+            singletons.reduce(cost, lowerBounds, upperBounds);
         }
 
         structure.setObjectiveAdjustmentFactor(ADJUSTED_OBJECTIVE ? objective.getAdjustmentFactor() : ONE);
-        boolean negate = model.getOptimisationSense() == Optimisation.Sense.MAX;
-        for (IntIndex key : objective.getLinearKeySet()) {
-            double weight = objective.doubleValue(key, ADJUSTED_OBJECTIVE);
-            mtrxC.set(model.indexOfFreeVariable(key), negate ? -weight : weight);
+        for (int j = 0; j < nbProbVars; j++) {
+            if (cost[j] != ZERO) {
+                mtrxC.set(j, cost[j]);
+            }
         }
 
         return simplex;
@@ -688,10 +771,39 @@ abstract class SimplexSolver extends LinearSolver {
     private int myNbRepeatedStates = 0;
     private long myNbStates = 0L;
     /**
+     * The bounds of the variables flagged here are perturbed, see {@link #perturbBounds()}, and their
+     * unperturbed bounds are kept in the other two arrays, to be restored by {@link #restoreBounds()}. Sized
+     * to the number of variables, allocated lazily on first use.
+     */
+    private boolean[] myPerturbedBounds = null;
+    private int myPerturbedCount = 0;
+    private double[] myPerturbedLower = null;
+    private double[] myPerturbedUpper = null;
+    /**
      * Set by {@link #testPrimalExitRatio}: the step is unbounded only because {@link #PIVOT} or
      * {@link #PIVOT_GROWTH} rejected rows that bound it, rows that are accepted when the test is not strict.
      */
     private boolean myPivotLimited = false;
+    /**
+     * For each variable, 0 if it has no provisional bound, see {@link #placeAtProvisionalBound(int, double)},
+     * otherwise the distance from its other bound: positive if the provisional bound replaced an infinite
+     * upper bound, negative if it replaced an infinite lower bound. Allocated lazily.
+     */
+    private double[] myProvisional = null;
+    /**
+     * For each variable with a provisional bound: has it been reversed, see
+     * {@link #reverseProvisionalBound(int)}? Allocated with {@link #myProvisional}.
+     */
+    private boolean[] myProvisionalReversed = null;
+    /**
+     * The number of variables with a provisional bound, see {@link #myProvisional}.
+     */
+    private int myProvisionalCount = 0;
+    /**
+     * Did the dual iterations end infeasible with a certificate that involves a variable at its provisional
+     * bound, see {@link #isProvisionalInCertificate(ExitInfo)}?
+     */
+    private boolean myProvisionalInCertificate = false;
     /**
      * Scratch storage shared between the two passes of the Harris ratio tests. Pass 1 fills these arrays for
      * every valid candidate; pass 2 reads them sequentially. {@code myRatioCacheRelaxed} is used to apply the
@@ -712,6 +824,18 @@ abstract class SimplexSolver extends LinearSolver {
      * The {@link #RECENT_STATES} most recent states, see {@link #isCycling()}, as a ring buffer.
      */
     private final long[] myRecentStates = new long[RECENT_STATES];
+    /**
+     * Variables that the primal iterations do not choose to enter, because their pivot made the basis
+     * singular, and how many they are, see {@link #reject(IterDescr)}. Sized to the number of variables,
+     * allocated lazily on first use.
+     */
+    private boolean[] myRejected = null;
+    private int myRejectedCount = 0;
+    /**
+     * All the candidates to enter had been rejected, and are candidates again, see
+     * {@link #resetRejected(boolean)}. Until the next pivot, a pivot that makes the basis singular is final.
+     */
+    private boolean myRejectedExhausted = false;
 
     /**
      * The simplex data structure (tableau) the algorithm operates on.
@@ -750,6 +874,9 @@ abstract class SimplexSolver extends LinearSolver {
      * conditioned, and a re-solve from there typically ends with a spurious INFEASIBLE or garbage. The caller
      * should rebuild the solver instead.
      * <p>
+     * Refused also for a variable in a row that was removed when a column singleton was substituted out, see
+     * {@link ColumnSingletons}. The substitution depends on its bounds.
+     * <p>
      * The range may be tightened or loosened, also to infinity. The next solve continues from where the last
      * one ended. If a non-basic variable loses the bound it was at, the basis is neither primal nor dual
      * feasible, and that solve does both phases, starting from that basis.
@@ -757,7 +884,9 @@ abstract class SimplexSolver extends LinearSolver {
     @Override
     public boolean updateRange(final int index, final double lower, final double upper) {
 
-        if (state.isFailure()) {
+        ColumnSingletons singletons = mySimplex.structure.columnSingletons;
+
+        if (state.isFailure() || singletons != null && singletons.isInvolved(index)) {
             return false;
         }
 
@@ -788,9 +917,14 @@ abstract class SimplexSolver extends LinearSolver {
         }
     }
 
+    /**
+     * Those of the LP's constraints, followed by those of the rows removed by {@link ColumnSingletons}.
+     */
     private Access1D<?> extractMultipliers() {
 
-        int nbConstraints = mySimplex.structure.countConstraints();
+        ColumnSingletons singletons = mySimplex.structure.columnSingletons;
+
+        int nbConstraints = mySimplex.structure.countConstraints() + (singletons != null ? singletons.countSubstitutions() : 0);
 
         return new Access1D<Double>() {
 
@@ -814,6 +948,16 @@ abstract class SimplexSolver extends LinearSolver {
                 return Access1D.toString(this);
             }
         };
+    }
+
+    /**
+     * The solution in model units, the variables substituted out by {@link ColumnSingletons} included.
+     */
+    private double[] extractRecoveredSolution() {
+        double[] solution = this.extractSolution();
+        mySimplex.unscaleSolution(solution);
+        mySimplex.structure.columnSingletons.recoverSolution(solution);
+        return solution;
     }
 
     private double[] extractSolution() {
@@ -950,7 +1094,7 @@ abstract class SimplexSolver extends LinearSolver {
         int[] excluded = mySimplex.excluded;
         for (int je = 0; je < excluded.length; je++) {
             int j = excluded[je];
-            if (j < n) {
+            if (j < n && (myRejectedCount == 0 || !myRejected[j])) {
 
                 ColumnState columnState = mySimplex.getColumnState(j);
                 double candidate = mySimplex.getReducedCost(je);
@@ -1039,6 +1183,14 @@ abstract class SimplexSolver extends LinearSolver {
         myRecentStates[(int) (myNbStates++ % RECENT_STATES)] = hash;
 
         return myNbRepeatedStates > REPEATED_STATES;
+    }
+
+    /**
+     * INFEASIBLE, but not concluded by the dual simplex: there is no certificate, no dual multipliers and no
+     * reduced gradients.
+     */
+    private boolean isInfeasibleWithoutCertificate() {
+        return state == State.INFEASIBLE && myFarkasRow < 0;
     }
 
     /**
@@ -1164,6 +1316,120 @@ abstract class SimplexSolver extends LinearSolver {
     }
 
     /**
+     * The iterations ended infeasible, with a certificate that involves a variable at its provisional bound,
+     * see {@link #isProvisionalInCertificate(ExitInfo)}, or unbounded, with some variable at its provisional
+     * bound (then the values of the solution may be too large to be accurate). Then phase 1 is redone the
+     * other way, for the variables at their provisional bounds: they are moved to their original bounds and
+     * given modified (phase 1) costs that keep the basis dual feasible. All provisional bounds are removed,
+     * and the iterations continue as from the start of phase 1.
+     */
+    private void abandonProvisionalBounds(final IterDescr iteration) {
+
+        myProvisionalInCertificate = false;
+
+        int[] reverse = mySimplex.getExcludedReverseMap();
+        double[] modified = new double[mySimplex.excluded.length];
+        boolean[] modify = new boolean[mySimplex.excluded.length];
+
+        for (int col = 0; col < myProvisional.length; col++) {
+            if (myProvisional[col] != ZERO) {
+                if (this.isAtProvisionalBound(col)) {
+                    int je = reverse[col];
+                    double reducedCost = mySimplex.getReducedCost(je);
+                    modified[je] = myProvisional[col] > ZERO ? Math.max(ONE, reducedCost) : Math.min(NEG, reducedCost);
+                    modify[je] = true;
+                    if (!myProvisionalReversed[col]) {
+                        this.moveFromProvisionalBound(col);
+                    }
+                }
+                this.releaseProvisionalBound(col);
+            }
+        }
+
+        mySimplex.recomputeBasicSolution();
+
+        if (!mySimplex.isPhase1()) {
+            mySimplex.phase1FromObjective();
+        }
+        for (int je = 0; je < modify.length; je++) {
+            if (modify[je]) {
+                mySimplex.shiftCost(je, modified[je] - mySimplex.getReducedCost(je));
+            }
+        }
+
+        if (this.isLogDebug()) {
+            this.log("Provisional bounds abandoned");
+        }
+
+        state = State.APPROXIMATE;
+        myFarkasRow = -1;
+
+        this.doDualIterations(iteration, true);
+
+        this.switchToPhase2();
+
+        this.doPrimalIterations(iteration, true, true);
+
+        if (state.isOptimal() && (!this.verifyPrimalFeasibility() || this.isRecomputedInfeasible())) {
+            state = State.APPROXIMATE;
+            this.iterateToOptimal(iteration, true);
+        }
+    }
+
+    /**
+     * Moves the variable, non-basic at its (not reversed) provisional bound, to its other bound. The values
+     * of the basic variables follow, as when the dual iterations flip a bound.
+     */
+    private void moveFromProvisionalBound(final int col) {
+        if (myProvisional[col] > ZERO) {
+            mySimplex.setToLower(col);
+        } else {
+            mySimplex.setToUpper(col);
+        }
+    }
+
+    /**
+     * Moves the bounds of the basic variables outwards, so that the primal steps are non-zero. Artificial and
+     * fixed variables, and those already perturbed, are left as they are. The unperturbed bounds are kept,
+     * and must be restored, see {@link #restoreBounds()}. The values of the basic variables then may be
+     * outside their (unperturbed) bounds, by about the size of the perturbation, and dual iterations finish
+     * the job.
+     */
+    private void perturbBounds() {
+
+        if (myPerturbedBounds == null) {
+            myPerturbedBounds = new boolean[mySimplex.n];
+            myPerturbedLower = new double[mySimplex.n];
+            myPerturbedUpper = new double[mySimplex.n];
+        }
+
+        int[] included = mySimplex.included;
+        for (int i = 0; i < included.length; i++) {
+            int j = included[i];
+
+            double lower = mySimplex.getLowerBound(j);
+            double upper = mySimplex.getUpperBound(j);
+
+            if (myPerturbedBounds[j] || mySimplex.isArtificial(j) || lower >= upper) {
+                continue;
+            }
+
+            myPerturbedBounds[j] = true;
+            myPerturbedLower[j] = lower;
+            myPerturbedUpper[j] = upper;
+            myPerturbedCount++;
+
+            if (Double.isFinite(lower)) {
+                lower -= SimplexSolver.perturbation(j, lower);
+            }
+            if (Double.isFinite(upper)) {
+                upper += SimplexSolver.perturbation(j, upper);
+            }
+            mySimplex.setBounds(j, lower, upper);
+        }
+    }
+
+    /**
      * Moves the costs of the non-basic variables away from zero, in the direction that keeps the basis dual
      * feasible, so that the dual steps are non-zero. Fixed variables are left as they are.
      * <p>
@@ -1197,6 +1463,186 @@ abstract class SimplexSolver extends LinearSolver {
         }
 
         return install;
+    }
+
+    /**
+     * A primal pivot made the basis singular – typically a pivot that is tiny relative to the other elements
+     * of its column, in a badly scaled model. Undo it, if the store can, see
+     * {@link SimplexStore#undoPivot(IterDescr)}, and do not choose the entering variable again until there
+     * are no other candidates. When there are none, the rejected variables are candidates again, and the next
+     * pivot that makes the basis singular is final.
+     *
+     * @return true if the pivot was undone
+     */
+    private boolean reject(final IterDescr iteration) {
+
+        if (myRejectedExhausted || !mySimplex.undoPivot(iteration)) {
+            return false;
+        }
+
+        if (myRejected == null) {
+            myRejected = new boolean[mySimplex.n];
+        }
+
+        myRejected[iteration.enter.column()] = true;
+        myRejectedCount++;
+
+        mySimplex.resetEdgeWeights();
+
+        return true;
+    }
+
+    /**
+     * All rejected variables are candidates to enter again, see {@link #reject(IterDescr)}.
+     *
+     * @param exhausted true if they are because there are no other candidates
+     * @return true if there were any rejected variables
+     */
+    private boolean resetRejected(final boolean exhausted) {
+
+        myRejectedExhausted = exhausted;
+
+        if (myRejectedCount == 0) {
+            return false;
+        }
+
+        Arrays.fill(myRejected, false);
+        myRejectedCount = 0;
+
+        return true;
+    }
+
+    /**
+     * The range of the variable, but infinite when it is not at its provisional bound, see
+     * {@link #placeAtProvisionalBound(int, double)}: a variable may move away from its provisional bound, but
+     * not to it. Then a non-basic variable at its other bound can not switch to the provisional bound, it
+     * must enter the basis – as if there was no provisional bound.
+     */
+    private double getReachableRange(final int col) {
+        if (myProvisionalCount > 0 && myProvisional[col] != ZERO && !myProvisionalReversed[col] && !this.isAtProvisionalBound(col)) {
+            return POSITIVE_INFINITY;
+        }
+        return mySimplex.getRange(col);
+    }
+
+    /**
+     * Does the infeasibility certificate, the exit row, involve a variable at its (not reversed) provisional
+     * bound – does it have a nonzero element there? Then the certificate may not hold without the provisional
+     * bound, also if the element is too small to pivot on.
+     */
+    private boolean isProvisionalInCertificate(final ExitInfo exit) {
+
+        int[] excluded = mySimplex.excluded;
+        int[] candidates = mySimplex.getDualDirectionIndices();
+        int nbCandidates = mySimplex.countDualDirection();
+
+        for (int k = 0; k < nbCandidates; k++) {
+            int je = candidates != null ? candidates[k] : k;
+            int j = excluded[je];
+            if (myProvisional[j] != ZERO && !myProvisionalReversed[j] && this.isAtProvisionalBound(j) && mySimplex.getCurrentElement(exit, je) != ZERO) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Is any variable non-basic at its provisional bound (reversed or not)?
+     */
+    private boolean isAnyAtProvisionalBound() {
+        for (int col = 0; col < myProvisional.length; col++) {
+            if (myProvisional[col] != ZERO && this.isAtProvisionalBound(col)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Is the variable non-basic at its provisional bound (reversed or not)?
+     */
+    private boolean isAtProvisionalBound(final int col) {
+        boolean upper = myProvisional[col] > ZERO != myProvisionalReversed[col];
+        return mySimplex.getColumnState(col) == (upper ? ColumnState.UPPER : ColumnState.LOWER);
+    }
+
+    /**
+     * Removes the provisional bound of the variable – its bound on that side is infinite again. A reversed
+     * provisional bound, see {@link #reverseProvisionalBound(int)}, is replaced by the variable's original
+     * bound on that side, and if the variable is at it, it is moved there. Then the values of the basic
+     * variables must be recomputed.
+     */
+    private void releaseProvisionalBound(final int col) {
+
+        double distance = myProvisional[col];
+        double lower = mySimplex.getLowerBound(col);
+        double upper = mySimplex.getUpperBound(col);
+
+        if (!myProvisionalReversed[col]) {
+            if (distance > ZERO) {
+                mySimplex.setBounds(col, lower, POSITIVE_INFINITY);
+            } else {
+                mySimplex.setBounds(col, NEGATIVE_INFINITY, upper);
+            }
+        } else if (distance > ZERO) {
+            boolean at = mySimplex.getColumnState(col) == ColumnState.LOWER;
+            mySimplex.setBounds(col, lower - distance, upper);
+            if (at) {
+                mySimplex.setToLower(col);
+            }
+        } else {
+            boolean at = mySimplex.getColumnState(col) == ColumnState.UPPER;
+            mySimplex.setBounds(col, lower, upper - distance);
+            if (at) {
+                mySimplex.setToUpper(col);
+            }
+        }
+
+        myProvisional[col] = ZERO;
+        myProvisionalReversed[col] = false;
+        myProvisionalCount--;
+    }
+
+    /**
+     * The variable is non-basic at its provisional bound, with a reduced cost that wants it further out. The
+     * provisional bound is reversed: the variable stays where it is, but that is now its bound on the other
+     * side, and on this side it has no bound. Then the variable can enter the basis and move further out with
+     * primal iterations, or show that the problem is unbounded. The original bound on the other side is
+     * restored by {@link #releaseProvisionalBound(int)}.
+     */
+    private void reverseProvisionalBound(final int col) {
+
+        if (myProvisional[col] > ZERO) {
+            mySimplex.setBounds(col, mySimplex.getUpperBound(col), POSITIVE_INFINITY);
+            mySimplex.lower(col);
+        } else {
+            mySimplex.setBounds(col, NEGATIVE_INFINITY, mySimplex.getLowerBound(col));
+            mySimplex.upper(col);
+        }
+
+        myProvisionalReversed[col] = true;
+    }
+
+    /**
+     * Restores the bounds that {@link #perturbBounds()} perturbed, and recomputes the values of the basic
+     * variables. They may then be outside their bounds.
+     */
+    private void restoreBounds() {
+
+        if (myPerturbedCount == 0) {
+            return;
+        }
+
+        for (int j = 0; j < myPerturbedBounds.length; j++) {
+            if (myPerturbedBounds[j]) {
+                mySimplex.setBounds(j, myPerturbedLower[j], myPerturbedUpper[j]);
+                myPerturbedBounds[j] = false;
+            }
+        }
+        myPerturbedCount = 0;
+
+        mySimplex.recomputeBasicSolution();
     }
 
     /**
@@ -1363,7 +1809,7 @@ abstract class SimplexSolver extends LinearSolver {
 
         double reach = ZERO;
         for (int k = 0; k < nbUsable; k++) {
-            reach += myRatioCacheScale[k] * mySimplex.getRange(excluded[myRatioCacheIdx[k]]);
+            reach += myRatioCacheScale[k] * this.getReachableRange(excluded[myRatioCacheIdx[k]]);
         }
         myFallbackCount = nbUsable;
         myFallbackReach = reach;
@@ -1393,7 +1839,7 @@ abstract class SimplexSolver extends LinearSolver {
         ExitInfo exit = iteration.exit;
         Direction enterDirection = enter.direction;
 
-        double range = mySimplex.getRange(enter.column());
+        double range = this.getReachableRange(enter.column());
         double tolerance = RATIO_RELAX.getAbsoluteError();
 
         int[] included = mySimplex.included;
@@ -1711,7 +2157,7 @@ abstract class SimplexSolver extends LinearSolver {
                 if (myRatioCacheTrueRatio[k] <= thetaMax) {
                     this.swapRatioCache(k, limit);
                     double scale = myRatioCacheScale[limit];
-                    reduction += scale * mySimplex.getRange(excluded[myRatioCacheIdx[limit]]);
+                    reduction += scale * this.getReachableRange(excluded[myRatioCacheIdx[limit]]);
                     if (scale > bestScale) {
                         bestScale = scale;
                         best = limit;
@@ -1774,7 +2220,7 @@ abstract class SimplexSolver extends LinearSolver {
         boolean perturbed = false;
         boolean installed = false;
         int nbStalled = 0;
-        int stallLimit = mySimplex.isPhase1() ? Math.max(STALLED_PIVOTS, mySimplex.m) : STALLED_PIVOTS;
+        int stallLimit = mySimplex.isPhase1() ? 0 : STALLED_PIVOTS;
 
         this.forgetStates();
 
@@ -1812,6 +2258,7 @@ abstract class SimplexSolver extends LinearSolver {
                         done = true;
                     } else if (verdict == State.INFEASIBLE) {
                         state = State.INFEASIBLE;
+                        myProvisionalInCertificate = myProvisionalCount > 0 && this.isProvisionalInCertificate(iteration.exit);
                         myFarkasRow = iteration.exit.index;
                         myFarkasSign = iteration.exit.direction == Direction.INCREASE ? ONE : NEG;
                     } else {
@@ -1892,8 +2339,13 @@ abstract class SimplexSolver extends LinearSolver {
 
     /**
      * If the iterations cycle, see {@link #isCycling()}, the state is set to FAILED.
+     *
+     * @param perturbBounds true if the bounds may be perturbed, see {@link #perturbBounds()}, when the
+     *                      iterations stall. They are restored before returning, and the values of the basic
+     *                      variables may then be outside their bounds. Only a revised store can recompute
+     *                      them, and only the caller can then continue with dual iterations.
      */
-    final void doPrimalIterations(final IterDescr iteration, final boolean resetEdgeWeights) {
+    final void doPrimalIterations(final IterDescr iteration, final boolean resetEdgeWeights, final boolean perturbBounds) {
 
         if (options.validate) {
             this.verifyPrimalFeasibility();
@@ -1904,6 +2356,11 @@ abstract class SimplexSolver extends LinearSolver {
         }
 
         this.forgetStates();
+        this.resetRejected(false);
+
+        boolean perturbable = perturbBounds && mySimplex instanceof RevisedStore;
+        int nbStalled = 0;
+        int stallLimit = Math.max(STALLED_PIVOTS, mySimplex.m);
 
         boolean done = false;
         while (this.isIterationAllowed() && !done) {
@@ -1914,7 +2371,7 @@ abstract class SimplexSolver extends LinearSolver {
 
                 state = State.FAILED;
 
-            } else if (this.getPrimalEnterCandidate(iteration)) {
+            } else if (this.getPrimalEnterCandidate(iteration) || this.resetRejected(true) && this.getPrimalEnterCandidate(iteration)) {
 
                 mySimplex.calculatePrimalDirection(iteration.enter);
 
@@ -1926,19 +2383,37 @@ abstract class SimplexSolver extends LinearSolver {
                 if (bounded) {
 
                     if (iteration.isBasisUpdate()) {
+
                         mySimplex.calculateDualDirection(iteration.exit);
                         if (!mySimplex.isPivotAccurate(iteration) && mySimplex.refactorise()) {
                             // Redo the iteration with the refactorised basis
                             continue;
                         }
                         mySimplex.updatePrimalEdgeWeights(iteration);
+
+                        ExitInfo exit = iteration.exit;
+                        double gap = exit.to == ColumnState.UPPER ? mySimplex.getUpperGap(exit.index) : mySimplex.getLowerGap(exit.index);
+                        nbStalled = gap <= RATIO_RELAX.getAbsoluteError() ? nbStalled + 1 : 0;
                     }
 
                     this.update(iteration);
 
+                    if (iteration.isBasisUpdate()) {
+                        if (mySimplex.isBasisSingular() && this.reject(iteration)) {
+                            // Try another entering variable
+                            continue;
+                        }
+                        myRejectedExhausted = false;
+                    }
+
                     myIncrementallyUpdated = true;
 
                     this.incrementIterationsCount();
+
+                    if (perturbable && nbStalled >= stallLimit) {
+                        this.perturbBounds();
+                        nbStalled = 0;
+                    }
 
                     if (this.isCycling()) {
                         state = State.FAILED;
@@ -1963,6 +2438,9 @@ abstract class SimplexSolver extends LinearSolver {
                 this.verifyPrimalFeasibility();
             }
         }
+
+        this.resetRejected(false);
+        this.restoreBounds();
     }
 
     /**
@@ -1974,6 +2452,46 @@ abstract class SimplexSolver extends LinearSolver {
      */
     @Override
     double[] extractDualMultipliers() {
+
+        double[] duals = this.extractDualMultipliersOfLP();
+
+        ColumnSingletons singletons = mySimplex.structure.columnSingletons;
+
+        if (singletons == null || this.isInfeasibleWithoutCertificate()) {
+            return duals;
+        }
+
+        double[] removed = singletons.recoverDuals(this.extractRecoveredSolution(), this.extractReducedGradientsOfLP(),
+                mySimplex.structure.getObjectiveAdjustmentFactor(), state == State.INFEASIBLE);
+
+        double[] retVal = Arrays.copyOf(duals, duals.length + removed.length);
+        System.arraycopy(removed, 0, retVal, duals.length, removed.length);
+        return retVal;
+    }
+
+    /**
+     * When the dual simplex concluded INFEASIBLE, the direction in which the reduced gradients change along
+     * the dual ray of {@link #extractDualMultipliers()} instead.
+     */
+    @Override
+    double[] extractReducedGradients() {
+
+        double[] gradients = this.extractReducedGradientsOfLP();
+
+        ColumnSingletons singletons = mySimplex.structure.columnSingletons;
+
+        if (singletons != null && !this.isInfeasibleWithoutCertificate()) {
+            singletons.recoverDuals(this.extractRecoveredSolution(), gradients, mySimplex.structure.getObjectiveAdjustmentFactor(), state == State.INFEASIBLE);
+        }
+
+        return gradients;
+    }
+
+    /**
+     * Those of the LP's constraints, as {@link #extractDualMultipliers()} but without the rows removed by
+     * {@link ColumnSingletons}.
+     */
+    private double[] extractDualMultipliersOfLP() {
         double[] duals = new double[mySimplex.m];
         if (state != State.INFEASIBLE) {
             mySimplex.extractDualValues(duals);
@@ -1996,11 +2514,10 @@ abstract class SimplexSolver extends LinearSolver {
     }
 
     /**
-     * When the dual simplex concluded INFEASIBLE, the direction in which the reduced gradients change along
-     * the dual ray of {@link #extractDualMultipliers()} instead.
+     * As {@link #extractReducedGradients()}, but those of the LP: not corrected for the substitutions of
+     * {@link ColumnSingletons}.
      */
-    @Override
-    double[] extractReducedGradients() {
+    private double[] extractReducedGradientsOfLP() {
         double[] gradients = new double[mySimplex.n];
         if (state != State.INFEASIBLE) {
             mySimplex.extractReducedCosts(gradients);
@@ -2031,13 +2548,20 @@ abstract class SimplexSolver extends LinearSolver {
      */
     final Result extractResult() {
 
-        // The objective was scaled by the adjustment factor at build time, so extractValue() is in scaled
-        // units. Divide by the factor to report the value in model space (consistent with the solution,
-        // reduced costs and dual multipliers, which are all mapped back to model space).
-        double value = this.extractValue() / mySimplex.structure.getObjectiveAdjustmentFactor();
-
         double[] solution = this.extractSolution();
         mySimplex.unscaleSolution(solution);
+
+        double value = this.extractValue();
+
+        ColumnSingletons singletons = mySimplex.structure.columnSingletons;
+        if (singletons != null) {
+            value += singletons.recoverSolution(solution);
+        }
+
+        // The objective was scaled by the adjustment factor at build time, so the value is in scaled units.
+        // Divide by the factor to report the value in model space (consistent with the solution, reduced
+        // costs and dual multipliers, which are all mapped back to model space).
+        value /= mySimplex.structure.getObjectiveAdjustmentFactor();
 
         Result result = Optimisation.Result.of(value, state, solution);
 
@@ -2049,13 +2573,15 @@ abstract class SimplexSolver extends LinearSolver {
             this.log("UB: {}", this.getUpperBounds());
         }
 
-        if (state == State.INFEASIBLE && myFarkasRow < 0) {
+        if (this.isInfeasibleWithoutCertificate()) {
             return result;
         }
 
         result = result.withReducedGradient(() -> ArrayR064.wrap(this.extractReducedGradients()));
 
-        if (mySimplex.structure.isEntityMap()) {
+        if (singletons != null) {
+            return result.withDualValues(singletons.extend(mySimplex.structure.constraints, ADJUSTED_CONSTRAINTS), this::extractMultipliers);
+        } else if (mySimplex.structure.isEntityMap()) {
             return result.withDualValues(mySimplex.structure.constraints, this::extractMultipliers);
         } else {
             return result.withDualSolution(this::extractMultipliers);
@@ -2126,11 +2652,57 @@ abstract class SimplexSolver extends LinearSolver {
                 } else if (nbPrimalRounds++ < PRIMAL_ROUNDS) {
                     // Primal feasible but (marginally) not dual feasible - finish with primal iterations
                     // rather than reporting a merely FEASIBLE point
-                    this.doPrimalIterations(iteration, true);
+                    this.doPrimalIterations(iteration, true, true);
                 }
             }
 
         } while (this.isRecomputedInfeasible());
+    }
+
+    /**
+     * For a non-basic variable with one finite bound, whose cost points to the other, missing, bound: a
+     * provisional bound there, {@link #PROVISIONAL_BOUND} away, and the variable at it. Then the starting
+     * point is dual feasible with the variable's own cost. Done in {@link #setup(SimplexStore)}, before
+     * iterating, and undone by {@link #releaseProvisionalBounds(IterDescr)}. In between the variable may move
+     * away from the provisional bound, but not to it, see {@link #getReachableRange(int)}.
+     *
+     * @param col  The variable
+     * @param cost Its cost: negative for a provisional upper bound (the lower bound must be finite), positive
+     *             for a lower
+     * @return false, and nothing done, if the cost is so large that its product with the provisional bound
+     *         overflows
+     */
+    final boolean placeAtProvisionalBound(final int col, final double cost) {
+
+        boolean upper = cost < ZERO;
+
+        double other = upper ? mySimplex.getOriginalLowerBound(col) : mySimplex.getOriginalUpperBound(col);
+        double distance = PROVISIONAL_BOUND * Math.max(ONE, Math.abs(other));
+
+        if (!Double.isFinite(cost * (Math.abs(other) + distance))) {
+            return false;
+        }
+
+        if (myProvisional == null) {
+            myProvisional = new double[mySimplex.n];
+            myProvisionalReversed = new boolean[mySimplex.n];
+        }
+
+        if (upper) {
+            double lower = mySimplex.getLowerBound(col);
+            mySimplex.setBounds(col, lower, lower + distance);
+            mySimplex.setToUpper(col);
+            myProvisional[col] = distance;
+        } else {
+            double upperBound = mySimplex.getUpperBound(col);
+            mySimplex.setBounds(col, upperBound - distance, upperBound);
+            mySimplex.setToLower(col);
+            myProvisional[col] = -distance;
+        }
+
+        myProvisionalCount++;
+
+        return true;
     }
 
     final IterDescr prepareToIterate(final boolean cold) {
@@ -2142,6 +2714,12 @@ abstract class SimplexSolver extends LinearSolver {
         this.invalidateCache();
 
         if (cold) {
+            if (myProvisionalCount > 0) {
+                Arrays.fill(myProvisional, ZERO);
+                Arrays.fill(myProvisionalReversed, false);
+                myProvisionalCount = 0;
+            }
+            myProvisionalInCertificate = false;
             this.setup(mySimplex);
         }
 
@@ -2157,6 +2735,100 @@ abstract class SimplexSolver extends LinearSolver {
             myIteration.reset();
         }
         return myIteration;
+    }
+
+    /**
+     * Removes the provisional bounds that {@link #placeAtProvisionalBound(int, double)} added, when the
+     * iterations ended optimal, or at least feasible. Those of variables that are basic, or at their other
+     * bound, are simply removed. A variable that is still at its provisional bound, with a reduced cost of
+     * (about) zero or one that points to its other bound, is moved there. One with a reduced cost that wants
+     * it further out has its provisional bound reversed, see {@link #reverseProvisionalBound(int)}, and then
+     * primal iterations continue – they may find the problem unbounded. When no variable needs that, all
+     * provisional bounds are removed, and if any variable moved, the iterations continue.
+     * <p>
+     * When the iterations ended infeasible, with a certificate that involves a variable at its provisional
+     * bound, or unbounded, with some variable at its provisional bound, phase 1 is redone without provisional
+     * bounds, see {@link #abandonProvisionalBounds(IterDescr)}.
+     * <p>
+     * When the iterations ended some other way the provisional bounds are removed by
+     * {@link #removeProvisionalBounds()}, after the result is extracted.
+     */
+    final void releaseProvisionalBounds(final IterDescr iteration) {
+
+        double tolerance = COST.getAbsoluteError();
+
+        while (myProvisionalCount > 0) {
+
+            if (state == State.INFEASIBLE && myProvisionalInCertificate || state == State.UNBOUNDED && this.isAnyAtProvisionalBound()) {
+                this.abandonProvisionalBounds(iteration);
+                return;
+            }
+
+            if (!state.isSuccess() || !state.isFeasible()) {
+                return;
+            }
+
+            int[] reverse = mySimplex.getExcludedReverseMap();
+
+            boolean reversed = false;
+            for (int col = 0; col < myProvisional.length; col++) {
+                if (myProvisional[col] != ZERO && !myProvisionalReversed[col] && this.isAtProvisionalBound(col)) {
+                    double reducedCost = mySimplex.getReducedCost(reverse[col]);
+                    if (myProvisional[col] > ZERO ? reducedCost < -tolerance : reducedCost > tolerance) {
+                        this.reverseProvisionalBound(col);
+                        reversed = true;
+                    }
+                }
+            }
+
+            if (reversed) {
+                state = State.FEASIBLE;
+                this.doPrimalIterations(iteration, true, true);
+                continue;
+            }
+
+            boolean moved = false;
+            for (int col = 0; col < myProvisional.length; col++) {
+                if (myProvisional[col] != ZERO) {
+                    if (this.isAtProvisionalBound(col)) {
+                        if (!myProvisionalReversed[col]) {
+                            this.moveFromProvisionalBound(col);
+                        }
+                        moved = true;
+                    }
+                    this.releaseProvisionalBound(col);
+                }
+            }
+
+            mySimplex.recomputeBasicSolution();
+
+            if (moved || !this.verifyPrimalFeasibility()) {
+                state = State.APPROXIMATE;
+                this.iterateToOptimal(iteration, true);
+            }
+        }
+    }
+
+    /**
+     * Removes the provisional bounds that {@link #releaseProvisionalBounds(IterDescr)} left, after the result
+     * is extracted. A variable at its provisional bound is moved to its other bound.
+     */
+    final void removeProvisionalBounds() {
+
+        if (myProvisionalCount == 0) {
+            return;
+        }
+
+        for (int col = 0; col < myProvisional.length; col++) {
+            if (myProvisional[col] != ZERO) {
+                if (!myProvisionalReversed[col] && this.isAtProvisionalBound(col)) {
+                    this.moveFromProvisionalBound(col);
+                }
+                this.releaseProvisionalBound(col);
+            }
+        }
+
+        mySimplex.recomputeBasicSolution();
     }
 
     /**

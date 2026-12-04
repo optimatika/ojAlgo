@@ -41,6 +41,11 @@ final class LinearStructure implements ExpressionsBasedModel.EntityMap {
      * first and then the equalities, each in the order they were added. Null otherwise.
      */
     int[] builderRows = null;
+    /**
+     * For a problem built from a model: the column singletons substituted out, see {@link ColumnSingletons}.
+     * Null if none were.
+     */
+    ColumnSingletons columnSingletons = null;
     final ConstraintsMetaData constraints;
     /**
      * The number of artificial variables

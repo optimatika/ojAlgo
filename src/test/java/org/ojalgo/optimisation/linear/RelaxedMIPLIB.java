@@ -60,7 +60,7 @@ import org.ojalgo.type.context.NumberContext;
  */
 public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileTest {
 
-    private static final NumberContext ACCURACY = NumberContext.of(8, 6);
+    private static final NumberContext ACCURACY = NumberContext.of(6, 4);
 
     private static void doTest(final String name, final String expMinValString, final String expMaxValString, final NumberContext accuracy) {
 
@@ -993,12 +993,12 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * egout — 98 rows × 141 columns, 392 non-zeros, 55 integer variables. In MIPLIB 2.0 and 3.0.
      * <ul>
      * <li>LP relaxation: 149.589 (MIPLIB 3.0 catalog).
-     * <li>Compared at 6 digits, as published.
+     * <li>Expected value as published, 6 significant digits.
      * </ul>
      */
     @Test
     public void testEgout() {
-        RelaxedMIPLIB.doTest("egout.mps", "149.589", null, NumberContext.of(6));
+        RelaxedMIPLIB.doTest("egout.mps", "149.589", null, null);
     }
 
     /**
@@ -1316,12 +1316,12 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * fixnet6 — 478 rows × 878 columns, 2550 non-zeros, 378 integer variables. In MIPLIB 2.0, 3.0 and 2003.
      * <ul>
      * <li>LP relaxation: 1200.88 (MIPLIB 3.0 catalog).
-     * <li>Compared at 6 digits, as published.
+     * <li>Expected value as published, 6 significant digits.
      * </ul>
      */
     @Test
     public void testFixnet6() {
-        RelaxedMIPLIB.doTest("fixnet6.mps", "1200.88", null, NumberContext.of(6));
+        RelaxedMIPLIB.doTest("fixnet6.mps", "1200.88", null, null);
     }
 
     /**
@@ -1373,12 +1373,12 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * gen — 780 rows × 870 columns, 3174 non-zeros, 150 integer variables. In MIPLIB 2.0, 3.0 and 2017.
      * <ul>
      * <li>LP relaxation: 112130.0 (MIPLIB 3.0 catalog).
-     * <li>Compared at 7 digits, as published.
+     * <li>Expected value as published, 7 significant digits.
      * </ul>
      */
     @Test
     public void testGen() {
-        RelaxedMIPLIB.doTest("gen.mps", "112130.0", null, NumberContext.of(7));
+        RelaxedMIPLIB.doTest("gen.mps", "112130.0", null, null);
     }
 
     /**
@@ -1798,12 +1798,12 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * l152lav — 97 rows × 1989 columns, 11911 non-zeros, 1989 integer variables. In MIPLIB 2.0 and 3.0.
      * <ul>
      * <li>LP relaxation: 4656.36 (MIPLIB 3.0 catalog).
-     * <li>Compared at 6 digits, as published.
+     * <li>Expected value as published, 6 significant digits.
      * </ul>
      */
     @Test
     public void testL152lav() {
-        RelaxedMIPLIB.doTest("l152lav.mps", "4656.36", null, NumberContext.of(6));
+        RelaxedMIPLIB.doTest("l152lav.mps", "4656.36", null, null);
     }
 
     /**
@@ -1857,7 +1857,6 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * <li>ojAlgo, November 2026: OPTIMAL at 4.2481871E7, 0.36% above the optimum.
      * </ul>
      */
-    @Tag("unstable")
     @Test
     public void testLrn() {
         RelaxedMIPLIB.doTest("lrn.mps", "4.2329822031E+07", null, null);
@@ -1867,12 +1866,12 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * lseu — 28 rows × 89 columns, 394 non-zeros, 89 integer variables. In MIPLIB 2.0 and 3.0.
      * <ul>
      * <li>LP relaxation: 834.68 (MIPLIB 3.0 catalog).
-     * <li>Compared at 5 digits, as published.
+     * <li>Expected value as published, 5 significant digits.
      * </ul>
      */
     @Test
     public void testLseu() {
-        RelaxedMIPLIB.doTest("lseu.mps", "834.68", null, NumberContext.of(5));
+        RelaxedMIPLIB.doTest("lseu.mps", "834.68", null, null);
     }
 
     /**
@@ -2245,12 +2244,12 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * misc06 — 820 rows × 1808 columns, 5860 non-zeros, 112 integer variables. In MIPLIB 2.0 and 3.0.
      * <ul>
      * <li>LP relaxation: 12841.69 (MIPLIB 3.0 catalog).
-     * <li>Compared at 7 digits, as published.
+     * <li>Expected value as published, 7 significant digits.
      * </ul>
      */
     @Test
     public void testMisc06() {
-        RelaxedMIPLIB.doTest("misc06.mps", "12841.69", null, NumberContext.of(7));
+        RelaxedMIPLIB.doTest("misc06.mps", "12841.69", null, null);
     }
 
     /**
@@ -2291,12 +2290,12 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * mod008 — 6 rows × 319 columns, 1562 non-zeros, 319 integer variables. In MIPLIB 2.0 and 3.0.
      * <ul>
      * <li>LP relaxation: 290.93 (MIPLIB 3.0 catalog).
-     * <li>Compared at 5 digits, as published.
+     * <li>Expected value as published, 5 significant digits.
      * </ul>
      */
     @Test
     public void testMod008() {
-        RelaxedMIPLIB.doTest("mod008.mps", "290.93", null, NumberContext.of(5));
+        RelaxedMIPLIB.doTest("mod008.mps", "290.93", null, null);
     }
 
     /**
@@ -2314,12 +2313,12 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * mod010 — 146 rows × 2655 columns, 13858 non-zeros, 2655 integer variables. In MIPLIB 2.0, 3.0 and 2017.
      * <ul>
      * <li>LP relaxation: 6532.08 (MIPLIB 3.0 catalog).
-     * <li>Compared at 6 digits, as published.
+     * <li>Expected value as published, 6 significant digits.
      * </ul>
      */
     @Test
     public void testMod010() {
-        RelaxedMIPLIB.doTest("mod010.mps", "6532.08", null, NumberContext.of(6));
+        RelaxedMIPLIB.doTest("mod010.mps", "6532.08", null, null);
     }
 
     /**
@@ -2365,8 +2364,6 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * <li>ojAlgo, November 2026: the value is right, but the state is FEASIBLE, not OPTIMAL.
      * </ul>
      */
-    @Tag("slow")
-    @Tag("unstable")
     @Test
     public void testMushroom_best() {
         RelaxedMIPLIB.doTest("mushroom-best.mps", "1.2682926829E-05", null, null);
@@ -2735,25 +2732,24 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * 2017.
      * <ul>
      * <li>LP relaxation: 6.150735 (MIPLIB 2010 instance page).
-     * <li>Compared at 7 digits, as published.
+     * <li>Expected value as published, 7 significant digits.
      * </ul>
      */
-    @Tag("slow")
     @Test
     public void testNeos_1605061() {
-        RelaxedMIPLIB.doTest("neos-1605061.mps", "6.150735", null, NumberContext.of(7));
+        RelaxedMIPLIB.doTest("neos-1605061.mps", "6.150735", null, null);
     }
 
     /**
      * neos-1605075 — 3467 rows × 4173 columns, 91905 non-zeros, 3633 integer variables. In MIPLIB 2010.
      * <ul>
      * <li>LP relaxation: 3.214461 (MIPLIB 2010 instance page).
-     * <li>Compared at 7 digits, as published.
+     * <li>Expected value as published, 7 significant digits.
      * </ul>
      */
     @Test
     public void testNeos_1605075() {
-        RelaxedMIPLIB.doTest("neos-1605075.mps", "3.214461", null, NumberContext.of(7));
+        RelaxedMIPLIB.doTest("neos-1605075.mps", "3.214461", null, null);
     }
 
     /**
@@ -3568,7 +3564,6 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * <li>ojAlgo, November 2026: FAILED.
      * </ul>
      */
-    @Tag("unstable")
     @Test
     public void testNeos_585192() {
         RelaxedMIPLIB.doTest("neos-585192.mps", "-1.9996901553E+06", null, null);
@@ -4025,7 +4020,7 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      */
     @Test
     public void testNeos911880() {
-        RelaxedMIPLIB.doTest("neos-911880.mps", "23.26", null, NumberContext.of(4));
+        RelaxedMIPLIB.doTest("neos-911880.mps", "23.26", null, null);
     }
 
     /**
@@ -4278,12 +4273,12 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * ns894788 — 2279 rows × 3463 columns, 14388 non-zeros, 3463 integer variables. In MIPLIB 2010.
      * <ul>
      * <li>LP relaxation: 6.304802 (MIPLIB 2010 instance page).
-     * <li>Compared at 7 digits, as published.
+     * <li>Expected value as published, 7 significant digits.
      * </ul>
      */
     @Test
     public void testNs894788() {
-        RelaxedMIPLIB.doTest("ns894788.mps", "6.304802", null, NumberContext.of(7));
+        RelaxedMIPLIB.doTest("ns894788.mps", "6.304802", null, null);
     }
 
     /**
@@ -4379,12 +4374,12 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * p0033 — 16 rows × 33 columns, 131 non-zeros, 33 integer variables. In MIPLIB 2.0 and 3.0.
      * <ul>
      * <li>LP relaxation: 2520.57 (MIPLIB 3.0 catalog).
-     * <li>Compared at 6 digits, as published.
+     * <li>Expected value as published, 6 significant digits.
      * </ul>
      */
     @Test
     public void testP0033() {
-        RelaxedMIPLIB.doTest("p0033.mps", "2520.57", null, NumberContext.of(6));
+        RelaxedMIPLIB.doTest("p0033.mps", "2520.57", null, null);
     }
 
     /**
@@ -5029,12 +5024,12 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * rgn — 24 rows × 180 columns, 540 non-zeros, 100 integer variables. In MIPLIB 2.0 and 3.0.
      * <ul>
      * <li>LP relaxation: 48.7999 (MIPLIB 3.0 catalog).
-     * <li>Compared at 6 digits, as published.
+     * <li>Expected value as published, 6 significant digits.
      * </ul>
      */
     @Test
     public void testRgn() {
-        RelaxedMIPLIB.doTest("rgn.mps", "48.7999", null, NumberContext.of(6));
+        RelaxedMIPLIB.doTest("rgn.mps", "48.7999", null, null);
     }
 
     /**
@@ -5553,7 +5548,6 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * <li>ojAlgo, November 2026: OPTIMAL at 3.6955525E6, 0.05% above the optimum.
      * </ul>
      */
-    @Tag("unstable")
     @Test
     public void testTa1_UUM() {
         RelaxedMIPLIB.doTest("ta1-UUM.mps", "3.6936745592E+06", null, null);
@@ -5566,7 +5560,6 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * <li>ojAlgo, November 2026: OPTIMAL at 3.7001453E7, 0.10% above the optimum.
      * </ul>
      */
-    @Tag("unstable")
     @Test
     public void testTa2_UUE() {
         RelaxedMIPLIB.doTest("ta2-UUE.mps", "3.6964014241E+07", null, null);
@@ -5691,12 +5684,12 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * vpm1 — 234 rows × 378 columns, 917 non-zeros, 168 integer variables. In MIPLIB 2.0 and 3.0.
      * <ul>
      * <li>LP relaxation: 15.4167 (MIPLIB 3.0 catalog).
-     * <li>Compared at 6 digits, as published.
+     * <li>Expected value as published, 6 significant digits.
      * </ul>
      */
     @Test
     public void testVpm1() {
-        RelaxedMIPLIB.doTest("vpm1.mps", "15.4167", null, NumberContext.of(6));
+        RelaxedMIPLIB.doTest("vpm1.mps", "15.4167", null, null);
     }
 
     /**

@@ -577,6 +577,9 @@ public class RevisedSimplexSolverTest extends OptimisationLinearTests {
 
     /**
      * https://people.math.carleton.ca/~kcheung/math/notes/MATH5801/05/5_1_simplex.html
+     * <p>
+     * Every x = (0, t, 2, 2 - t), with t between 0 and 2, is optimal with value 4. The primal variants start
+     * from the basis {0, 1} and reach t = 2, as in the notes. The phased variants may reach any of them.
      */
     @Test
     public void testPrimalCarletonKcheung() {
@@ -585,7 +588,17 @@ public class RevisedSimplexSolverTest extends OptimisationLinearTests {
 
         Optimisation.Result expected = Result.of(State.OPTIMAL, 0.0, 2.0, 2.0, 0.0);
 
-        RevisedSimplexSolverTest.doTestPhasedVariants(builder, expected);
+        for (Function<LinearStructure, SimplexStore> factory : OptimisationLinearTests.STORE_FACTORIES) {
+
+            Result actual = builder.newSimplexStore(factory).newPhasedSimplexSolver(new Optimisation.Options()).solve();
+
+            TestUtils.assertEquals(State.OPTIMAL, actual.getState());
+            TestUtils.assertEquals(4.0, actual.getValue());
+            TestUtils.assertEquals(0.0, actual.doubleValue(0));
+            TestUtils.assertEquals(2.0, actual.doubleValue(1) + actual.doubleValue(3));
+            TestUtils.assertEquals(2.0, actual.doubleValue(2));
+            TestUtils.assertTrue(actual.doubleValue(1) >= 0.0 && actual.doubleValue(3) >= 0.0);
+        }
 
         RevisedSimplexSolverTest.doTestPrimalVariants(builder, expected, 0, 1);
     }

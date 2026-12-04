@@ -431,6 +431,15 @@ final class FactorKKT implements InvertibleFactor<Double> {
     }
 
     /**
+     * @return An estimate of the cost of a numerical refactorisation, see
+     *         {@link #updateDualWeights(ReciprocalPair)}, relative to that of a solve, see
+     *         {@link #solve(double[])}
+     */
+    double estimateFactorisationCost() {
+        return myEliminationTree.estimateFactorisationCost();
+    }
+
+    /**
      * Whether the latest numerical factorisation found the inertia of a convex problem: n positive and m
      * negative eigenvalues, with n the number of variables and m the number of constraints. With the dual
      * block negative definite, that is the case exactly when P + σI + A<sup>T</sup>WA is positive definite,
@@ -448,6 +457,17 @@ final class FactorKKT implements InvertibleFactor<Double> {
      */
     boolean isFactorised() {
         return myQDLDL.isComputed();
+    }
+
+    /**
+     * Solve KKT · x = b for a single right-hand side, as {@link #ftran(double[])} but without shifting the
+     * dual components: the input vector is overwritten with the solution itself, the primal components
+     * followed by the multipliers.
+     */
+    void solve(final double[] arg) {
+        myMD.permute(myWork1, arg);
+        myQDLDL.ftran(myWork1);
+        myMD.reverse(arg, myWork1);
     }
 
     /**

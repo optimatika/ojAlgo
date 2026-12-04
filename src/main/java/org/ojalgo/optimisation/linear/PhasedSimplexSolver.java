@@ -26,15 +26,24 @@ import static org.ojalgo.function.constant.PrimitiveMath.*;
 import org.ojalgo.structure.Mutate1D;
 
 /**
- * Two-phase revised simplex. Phase 1 constructs a modified objective that makes the starting point dual
- * feasible and then runs dual simplex iterations to achieve primal feasibility. Phase 2 restores the original
- * objective and runs primal simplex iterations (maintaining primal feasibility) to reach optimality. If those
- * leave some basic variables outside their bounds, dual simplex iterations restore primal feasibility.
+ * Two-phase revised simplex. Phase 1 makes the starting point dual feasible and then runs dual simplex
+ * iterations to achieve primal feasibility. Each variable starts at the bound its cost points to (a zero cost
+ * points to either bound). A variable that cannot, with one finite bound and a cost that points to the other,
+ * starts at a provisional bound there, far away, see
+ * {@link SimplexSolver#placeAtProvisionalBound(int, double)} – unless its cost is so large that that would
+ * overflow, then it starts at its finite bound with a modified cost. A free variable is non-basic at 0, with
+ * phase 1 cost 0. All other variables keep their costs. Phase 2 restores the original costs and runs primal
+ * simplex iterations (maintaining primal feasibility) to reach optimality. If those leave some basic
+ * variables outside their bounds, dual simplex iterations restore primal feasibility. Finally the provisional
+ * bounds are removed, see {@link SimplexSolver#releaseProvisionalBounds(IterDescr)}, which may need more
+ * iterations or show that the problem is unbounded. If an infeasibility certificate depends on a provisional
+ * bound, phase 1 is redone for the variables at them, at their finite bounds with modified costs.
  * <p>
  * A warm start, after variable ranges were updated in place, skips phase 1. It runs dual simplex iterations
  * from the previous basis, which is still dual feasible, and then primal simplex iterations if needed.
  * <p>
- * If dual iterations stall, the costs are perturbed until they are done.
+ * The phase 1 costs are perturbed from the start. If phase 2 dual iterations stall, the costs are perturbed
+ * until they are done.
  * <p>
  * This is the most general {@link SimplexSolver} subclass and the one normally instantiated by
  * {@link LinearSolver.Builder} and the {@link LinearSolver.ModelIntegration}. It handles explicit finite
@@ -72,7 +81,7 @@ final class PhasedSimplexSolver extends SimplexSolver {
 
             this.switchToPhase2();
 
-            this.doPrimalIterations(iteration, true);
+            this.doPrimalIterations(iteration, true, true);
 
             // Optimal, but the primal iterations may have left some basic variables outside their bounds. The
             // basis is dual feasible, so continue as after a warm start.
@@ -80,9 +89,15 @@ final class PhasedSimplexSolver extends SimplexSolver {
                 state = State.APPROXIMATE;
                 this.iterateToOptimal(iteration, true);
             }
+
+            this.releaseProvisionalBounds(iteration);
         }
 
-        return this.extractResult();
+        Result result = this.extractResult();
+
+        this.removeProvisionalBounds();
+
+        return result;
     }
 
     @Override
@@ -102,24 +117,23 @@ final class PhasedSimplexSolver extends SimplexSolver {
                 throw new IllegalStateException();
             }
 
-            if (rc > ZERO && Double.isFinite(lb)) {
+            if (rc >= ZERO && Double.isFinite(lb)) {
                 simplex.setToLower(j);
                 phase1.set(j, rc);
-            } else if (rc < ZERO && Double.isFinite(ub)) {
+            } else if (rc <= ZERO && Double.isFinite(ub)) {
                 simplex.setToUpper(j);
                 phase1.set(j, rc);
             } else if (!Double.isFinite(lb) && !Double.isFinite(ub)) {
                 simplex.unbounded(j);
                 phase1.set(j, ZERO);
-            } else if (Math.abs(lb) <= Math.abs(ub)) {
+            } else if (this.placeAtProvisionalBound(j, rc)) {
+                phase1.set(j, rc);
+            } else if (Double.isFinite(lb)) {
                 simplex.setToLower(j);
-                phase1.set(j, Math.max(ONE, simplex.getReducedCost(je)));
-            } else if (Math.abs(lb) >= Math.abs(ub)) {
-                simplex.setToUpper(j);
-                phase1.set(j, Math.min(NEG, simplex.getReducedCost(je)));
+                phase1.set(j, Math.max(ONE, rc));
             } else {
-                simplex.lower(j);
-                phase1.set(j, ONE);
+                simplex.setToUpper(j);
+                phase1.set(j, Math.min(NEG, rc));
             }
         }
     }

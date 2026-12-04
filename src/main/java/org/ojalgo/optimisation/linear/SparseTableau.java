@@ -634,6 +634,14 @@ final class SparseTableau extends SimplexTableau {
     }
 
     @Override
+    void resetRHS(final double[] weights, final double objective) {
+        for (int i = 0; i < m; i++) {
+            myRHS.set(i, myBody[i].dot(weights));
+        }
+        myValue = objective;
+    }
+
+    @Override
     void shiftCost(final int je, final double shift) {
         myPhase1Objective.add(excluded[je], shift);
     }

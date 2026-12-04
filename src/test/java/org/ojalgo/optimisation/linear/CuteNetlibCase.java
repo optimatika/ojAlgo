@@ -370,7 +370,6 @@ public class CuteNetlibCase extends OptimisationLinearTests implements ModelFile
      * </ul>
      */
     @Test
-    @Tag("slow")
     public void testD2Q06C() {
         CuteNetlibCase.doTest("D2Q06C.SIF", "122784.21081418857", null, ACCURACY);
     }
@@ -704,7 +703,6 @@ public class CuteNetlibCase extends OptimisationLinearTests implements ModelFile
      * </ul>
      */
     @Test
-    @Tag("slow")
     public void testPILOT() {
         CuteNetlibCase.doTest("PILOT.SIF", "-557.4897292730852", "-422.4724550733185", ACCURACY);
     }
@@ -729,8 +727,6 @@ public class CuteNetlibCase extends OptimisationLinearTests implements ModelFile
      * </ul>
      */
     @Test
-    @Tag("slow")
-    @Tag("unstable")
     public void testPILOT_WE() {
         CuteNetlibCase.doTest("PILOT-WE.SIF", "-2720107.5328449034", "20770.464669007524", ACCURACY);
     }
@@ -755,7 +751,6 @@ public class CuteNetlibCase extends OptimisationLinearTests implements ModelFile
      * </ul>
      */
     @Test
-    @Tag("slow")
     public void testPILOT87() {
         CuteNetlibCase.doTest("PILOT87.SIF", "301.7103473330999", null, ACCURACY);
     }
@@ -780,7 +775,7 @@ public class CuteNetlibCase extends OptimisationLinearTests implements ModelFile
      * </ul>
      */
     @Test
-    @Tag("unstable")
+    @Tag("slow")
     public void testQAP12() {
         CuteNetlibCase.doTest("QAP12.SIF", "522.8943505591718", "1104.1482908677572", ACCURACY);
     }
@@ -1008,6 +1003,8 @@ public class CuteNetlibCase extends OptimisationLinearTests implements ModelFile
      * SHARE1B — 118 rows × 225 columns, 1182 non-zeros.
      * <ul>
      * <li>Optimal value: -7.6589318579E+04.
+     * <li>Validated at 3 digits. Some rows have a right hand side of 1E-4 but terms that sum to about 1E6.
+     * The residual is round-off relative to the terms, but the validation compares it to the right hand side.
      * </ul>
      */
     @Test

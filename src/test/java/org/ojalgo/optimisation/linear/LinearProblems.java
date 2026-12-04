@@ -110,6 +110,8 @@ public class LinearProblems extends OptimisationLinearTests {
 
         // INFEASIBLE 8.5755E8 @ { 7.84804E+8, 0, 0, 7.2746E+7 }
         // OPTIMAL    8.5755E8 @ { 7.84804E+8, 0, 0, 7.2746E+7 }
+        // That is one of the optimal solutions. Any b1 + b4 = 8.5755E8, with b1 between 6.24985E8 and
+        // 7.84804E8, and b2 = b3 = 0, is optimal.
 
         Optimisation.Result result = Result.of(8.5755E8, State.OPTIMAL, 7.84804E+8, 0, 0, 7.2746E+7);
 
@@ -199,10 +201,20 @@ public class LinearProblems extends OptimisationLinearTests {
 
     /**
      * https://github.com/optimatika/ojAlgo/issues/546
+     * <p>
+     * There are many optimal solutions, so only the state, the value and the validity of the solution are
+     * checked.
      */
     @Test
     public void testGitHub546() {
-        LinearProblems.makeGitHub546().assertResult();
+
+        OptimisationCase github546 = LinearProblems.makeGitHub546();
+
+        Result actual = github546.model.minimise();
+
+        TestUtils.assertStateNotLessThanOptimal(actual);
+        TestUtils.assertEquals(github546.result.getValue(), actual.getValue(), ACCURACY);
+        TestUtils.assertSolutionValid(github546.model, actual, ACCURACY);
     }
 
     /**

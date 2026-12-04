@@ -213,6 +213,49 @@ public class AlternatingDirectionSolverTest extends OptimisationConvexTests {
     }
 
     /**
+     * A smaller version of Maros-Meszaros POWELL20: min 1/2 |x|<sup>2</sup> subject to x<sub>k</sub> -
+     * x<sub>k-1</sub> >= b<sub>k</sub> for k = 1..n-1, and x<sub>0</sub> - x<sub>n-1</sub> >= b<sub>n</sub>,
+     * with b<sub>2j-1</sub> = -(2j - 0.5) and b<sub>2j</sub> = 2j - 0.5. The optimum is a vertex – 19 of the
+     * 20 constraints are active – and the constraint matrix is singular (the rows sum to 0). Stopped after 50
+     * iterations the ADMM iterate is not accurate enough, but it identifies the active set, and polishing
+     * (solving the KKT system with that active set as equalities) gives the exact solution.
+     */
+    @Test
+    public void testPolishVertexSolution() {
+
+        int n = 20;
+
+        ExpressionsBasedModel model = new ExpressionsBasedModel();
+
+        Variable[] x = new Variable[n];
+        Expression quadratic = model.newExpression("Q").weight(0.5);
+        for (int i = 0; i < n; i++) {
+            x[i] = model.newVariable("x" + i);
+            quadratic.set(x[i], x[i], 1.0);
+        }
+
+        for (int k = 1; k <= n; k++) {
+            int j = (k + 1) / 2;
+            double b = k % 2 == 1 ? 0.5 - 2 * j : 2 * j - 0.5;
+            Expression constraint = model.newExpression("R" + k).lower(b);
+            if (k < n) {
+                constraint.set(x[k - 1], -1.0).set(x[k], 1.0);
+            } else {
+                constraint.set(x[0], 1.0).set(x[n - 1], -1.0);
+            }
+        }
+
+        model.options.convex().algorithm(ConvexSolver.Algorithm.ADMM);
+        model.options.iterations_abort = 50;
+
+        Result result = model.minimise(ConvexSolver.INTEGRATION);
+
+        TestUtils.assertStateNotLessThanOptimal(result);
+        TestUtils.assertEquals(440.625, result.getValue(), NumberContext.of(12));
+        TestUtils.assertTrue(model.validate(result));
+    }
+
+    /**
      * A variable's bound row is registered with the type of its bounds, and the sign of its multiplier is
      * interpreted accordingly. When {@link AlternatingDirectionSolver#updateRange(int, double, double)}
      * changes that type the reported dual values must follow – without changing those of a result already

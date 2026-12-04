@@ -72,6 +72,20 @@ public final class SparseQDLDL extends AbstractDecomposition<Double, R064Store> 
             this.tree = tree;
             this.totNz = totNz;
         }
+
+        /**
+         * An estimate of the cost of a numerical factorisation relative to that of a solve: the number of
+         * multiply-add operations of a factorisation, the sum of (c + 1)(c + 2) / 2 over the column counts c
+         * of L, divided by that of a solve, 2 (nnz(L) + n).
+         */
+        public double estimateFactorisationCost() {
+            double factorisation = ZERO;
+            for (int j = 0; j < colNz.length; j++) {
+                double count = colNz[j];
+                factorisation += (count + ONE) * (count + TWO) / TWO;
+            }
+            return factorisation / (TWO * (totNz + colNz.length));
+        }
     }
 
     private static final class Work {

@@ -955,6 +955,32 @@ final class RevisedStore extends SimplexStore {
         return myInverseRow;
     }
 
+    /**
+     * The basis is refactorised, and the basic solution, the duals and the reduced costs are recomputed. Not
+     * undone if the entering variable was not at one of its bounds, or if the basis it was in is singular as
+     * well.
+     */
+    @Override
+    boolean undoPivot(final IterDescr iteration) {
+
+        ColumnState from = iteration.enter.from;
+        if (from != ColumnState.LOWER && from != ColumnState.UPPER) {
+            return false;
+        }
+
+        this.updateBasis(iteration.exit.index, from, iteration.enter.index);
+
+        myInvBasis.reset(myConstraintsCSC, included);
+        if (myInvBasis.isSingular()) {
+            return false;
+        }
+
+        this.updateDualsAndReducedCosts();
+        this.refreshBasicSolution();
+
+        return true;
+    }
+
     @Override
     void updateDualEdgeWeights(final IterDescr iteration) {
 
