@@ -791,6 +791,13 @@ abstract class SimplexSolver extends LinearSolver {
      */
     private double[] myProvisional = null;
     /**
+     * For each variable with a provisional bound: its finite bound on the other side, unshifted, as it was
+     * when the provisional bound was placed. Restored exactly by {@link #releaseProvisionalBound(int)} –
+     * computing it back from the provisional bound would lose its low order digits. Allocated with
+     * {@link #myProvisional}.
+     */
+    private double[] myProvisionalFinite = null;
+    /**
      * For each variable with a provisional bound: has it been reversed, see
      * {@link #reverseProvisionalBound(int)}? Allocated with {@link #myProvisional}.
      */
@@ -1568,35 +1575,18 @@ abstract class SimplexSolver extends LinearSolver {
     }
 
     /**
-     * Removes the provisional bound of the variable – its bound on that side is infinite again. A reversed
-     * provisional bound, see {@link #reverseProvisionalBound(int)}, is replaced by the variable's original
-     * bound on that side, and if the variable is at it, it is moved there. Then the values of the basic
-     * variables must be recomputed.
+     * Removes the provisional bound of the variable – its bound on that side is infinite again. The bound
+     * on the other side is restored exactly, see {@link #myProvisionalFinite}, also when the provisional
+     * bound was reversed, see {@link #reverseProvisionalBound(int)}, and if the variable is at it, it is
+     * placed exactly there. A variable must not be at a (not reversed) provisional bound, see
+     * {@link #moveFromProvisionalBound(int)}. Then the values of the basic variables must be recomputed.
      */
     private void releaseProvisionalBound(final int col) {
 
-        double distance = myProvisional[col];
-        double lower = mySimplex.getLowerBound(col);
-        double upper = mySimplex.getUpperBound(col);
-
-        if (!myProvisionalReversed[col]) {
-            if (distance > ZERO) {
-                mySimplex.setBounds(col, lower, POSITIVE_INFINITY);
-            } else {
-                mySimplex.setBounds(col, NEGATIVE_INFINITY, upper);
-            }
-        } else if (distance > ZERO) {
-            boolean at = mySimplex.getColumnState(col) == ColumnState.LOWER;
-            mySimplex.setBounds(col, lower - distance, upper);
-            if (at) {
-                mySimplex.setToLower(col);
-            }
+        if (myProvisional[col] > ZERO) {
+            mySimplex.resetBounds(col, myProvisionalFinite[col], POSITIVE_INFINITY);
         } else {
-            boolean at = mySimplex.getColumnState(col) == ColumnState.UPPER;
-            mySimplex.setBounds(col, lower, upper - distance);
-            if (at) {
-                mySimplex.setToUpper(col);
-            }
+            mySimplex.resetBounds(col, NEGATIVE_INFINITY, myProvisionalFinite[col]);
         }
 
         myProvisional[col] = ZERO;
@@ -2685,6 +2675,7 @@ abstract class SimplexSolver extends LinearSolver {
 
         if (myProvisional == null) {
             myProvisional = new double[mySimplex.n];
+            myProvisionalFinite = new double[mySimplex.n];
             myProvisionalReversed = new boolean[mySimplex.n];
         }
 
@@ -2693,11 +2684,13 @@ abstract class SimplexSolver extends LinearSolver {
             mySimplex.setBounds(col, lower, lower + distance);
             mySimplex.setToUpper(col);
             myProvisional[col] = distance;
+            myProvisionalFinite[col] = other;
         } else {
             double upperBound = mySimplex.getUpperBound(col);
             mySimplex.setBounds(col, upperBound - distance, upperBound);
             mySimplex.setToLower(col);
             myProvisional[col] = -distance;
+            myProvisionalFinite[col] = other;
         }
 
         myProvisionalCount++;

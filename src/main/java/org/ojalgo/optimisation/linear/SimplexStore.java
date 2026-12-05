@@ -925,6 +925,23 @@ abstract class SimplexStore {
         this.invalidateExcludedReverseMap();
     }
 
+    /**
+     * Sets the bounds of the variable, in unshifted space, see {@link #getOriginalLowerBound(int)}. A
+     * variable non-basic at its lower or upper bound is placed at the new one. Then the values of the basic
+     * variables must be recomputed, see {@link #recomputeBasicSolution()}.
+     */
+    void resetBounds(final int col, final double lower, final double upper) {
+
+        this.setBounds(col, lower, upper);
+
+        ColumnState state = this.getColumnState(col);
+        if (state == ColumnState.LOWER) {
+            this.setToLower(col);
+        } else if (state == ColumnState.UPPER) {
+            this.setToUpper(col);
+        }
+    }
+
     void resetEdgeWeights() {
         Arrays.fill(edgeWeights, ONE);
     }

@@ -81,6 +81,46 @@ public class ProvisionalBoundsTest extends OptimisationLinearTests {
     }
 
     /**
+     * Minimise -x + 3y subject to x - y <= 0, with x >= 0.3 and y >= 0, and the mirror image of that. x
+     * starts at its provisional bound, 0.3 + 1E8, and ends at its finite bound, 0.3. That must be exact, not
+     * 0.3 rounded to the precision of 1E8, 0.29999999702. The finite bound is not computed back from the
+     * provisional one, and the dense tableau does not keep the rounding of its shifts to and from it.
+     * Compared at 12 digits, not 7, so that such an error fails.
+     */
+    @Test
+    public void testFractionalBoundRestored() {
+
+        NumberContext exact = NumberContext.of(12, 12);
+
+        for (Boolean sparse : new Boolean[] { Boolean.FALSE, Boolean.TRUE }) {
+
+            LinearSolver.Builder builder = LinearSolver.newBuilder(-1.0, 3.0);
+            builder.inequality(0.0, 1.0, -1.0);
+            builder.lower(0.3, 0.0);
+            builder.upper(INF, INF);
+
+            Result result = ProvisionalBoundsTest.solve(builder, sparse);
+
+            TestUtils.assertEquals(State.OPTIMAL, result.getState());
+            TestUtils.assertEquals(0.3, result.doubleValue(0), exact);
+            TestUtils.assertEquals(0.3, result.doubleValue(1), exact);
+            TestUtils.assertEquals(0.6, result.getValue(), exact);
+
+            LinearSolver.Builder mirror = LinearSolver.newBuilder(1.0, -3.0);
+            mirror.inequality(0.0, -1.0, 1.0);
+            mirror.lower(-INF, -INF);
+            mirror.upper(-0.3, 0.0);
+
+            Result mirrored = ProvisionalBoundsTest.solve(mirror, sparse);
+
+            TestUtils.assertEquals(State.OPTIMAL, mirrored.getState());
+            TestUtils.assertEquals(-0.3, mirrored.doubleValue(0), exact);
+            TestUtils.assertEquals(-0.3, mirrored.doubleValue(1), exact);
+            TestUtils.assertEquals(0.6, mirrored.getValue(), exact);
+        }
+    }
+
+    /**
      * Minimise -x - y subject to x + y <= -1, with x, y >= 0. Infeasible, also without the provisional upper
      * bounds.
      */

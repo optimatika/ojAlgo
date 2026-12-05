@@ -576,6 +576,23 @@ abstract class SimplexTableau extends SimplexStore implements Access2D<Double>, 
     }
 
     /**
+     * The column's shift is removed first. It is the sum of all the shifts the column has had, and if some
+     * were large – a provisional bound, see {@link SimplexSolver#placeAtProvisionalBound(int, double)} – it
+     * has lost the low order digits of the bound the variable is at. Then the bounds are set without a shift,
+     * and the variable is shifted to its (new) bound exactly.
+     */
+    @Override
+    final void resetBounds(final int col, final double lower, final double upper) {
+
+        double shift = mySolutionShift[col];
+        if (shift != ZERO) {
+            this.shiftColumn(col, -shift);
+        }
+
+        super.resetBounds(col, lower, upper);
+    }
+
+    /**
      * Sets the RHS of each constraint row to the dot product of that row with the weights, and the RHS of the
      * (phase 2) objective row to the given value.
      */
