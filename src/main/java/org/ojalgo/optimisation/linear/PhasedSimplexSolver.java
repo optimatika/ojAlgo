@@ -77,20 +77,22 @@ final class PhasedSimplexSolver extends SimplexSolver {
 
             IterDescr iteration = this.prepareToIterate(true);
 
-            this.doDualIterations(iteration, true);
+            do {
 
-            this.switchToPhase2();
+                this.doDualIterations(iteration, true);
 
-            this.doPrimalIterations(iteration, true, true);
+                this.switchToPhase2();
 
-            // Optimal, but the primal iterations may have left some basic variables outside their bounds. The
-            // basis is dual feasible, so continue as after a warm start.
-            if (state.isOptimal() && (!this.verifyPrimalFeasibility() || this.isRecomputedInfeasible())) {
-                state = State.APPROXIMATE;
-                this.iterateToOptimal(iteration, true);
-            }
+                this.doPrimalIterations(iteration, true, true);
 
-            this.releaseProvisionalBounds(iteration);
+                // Optimal, but the primal iterations may have left some basic variables outside their bounds.
+                // The basis is dual feasible, so continue as after a warm start.
+                if (state.isOptimal() && (!this.verifyPrimalFeasibility() || this.isRecomputedInfeasible())) {
+                    state = State.APPROXIMATE;
+                    this.iterateToOptimal(iteration, true);
+                }
+
+            } while (this.releaseProvisionalBounds(iteration));
         }
 
         Result result = this.extractResult();

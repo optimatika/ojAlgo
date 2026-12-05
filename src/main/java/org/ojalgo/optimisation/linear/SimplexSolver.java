@@ -1327,10 +1327,11 @@ abstract class SimplexSolver extends LinearSolver {
      * see {@link #isProvisionalInCertificate(ExitInfo)}, or unbounded, with some variable at its provisional
      * bound (then the values of the solution may be too large to be accurate). Then phase 1 is redone the
      * other way, for the variables at their provisional bounds: they are moved to their original bounds and
-     * given modified (phase 1) costs that keep the basis dual feasible. All provisional bounds are removed,
-     * and the iterations continue as from the start of phase 1.
+     * given modified (phase 1) costs that keep the basis dual feasible. All provisional bounds are removed.
+     * Then the iterations must be redone, from the start of phase 1, see
+     * {@link #releaseProvisionalBounds(IterDescr)}.
      */
-    private void abandonProvisionalBounds(final IterDescr iteration) {
+    private void abandonProvisionalBounds() {
 
         myProvisionalInCertificate = false;
 
@@ -1370,17 +1371,6 @@ abstract class SimplexSolver extends LinearSolver {
 
         state = State.APPROXIMATE;
         myFarkasRow = -1;
-
-        this.doDualIterations(iteration, true);
-
-        this.switchToPhase2();
-
-        this.doPrimalIterations(iteration, true, true);
-
-        if (state.isOptimal() && (!this.verifyPrimalFeasibility() || this.isRecomputedInfeasible())) {
-            state = State.APPROXIMATE;
-            this.iterateToOptimal(iteration, true);
-        }
     }
 
     /**
@@ -2740,25 +2730,28 @@ abstract class SimplexSolver extends LinearSolver {
      * provisional bounds are removed, and if any variable moved, the iterations continue.
      * <p>
      * When the iterations ended infeasible, with a certificate that involves a variable at its provisional
-     * bound, or unbounded, with some variable at its provisional bound, phase 1 is redone without provisional
-     * bounds, see {@link #abandonProvisionalBounds(IterDescr)}.
+     * bound, or unbounded, with some variable at its provisional bound, the provisional bounds are abandoned,
+     * see {@link #abandonProvisionalBounds()}, and the caller must redo the iterations from the start of phase
+     * 1 (then without provisional bounds).
      * <p>
      * When the iterations ended some other way the provisional bounds are removed by
      * {@link #removeProvisionalBounds()}, after the result is extracted.
+     *
+     * @return true if the provisional bounds were abandoned, and the iterations must be redone
      */
-    final void releaseProvisionalBounds(final IterDescr iteration) {
+    final boolean releaseProvisionalBounds(final IterDescr iteration) {
 
         double tolerance = COST.getAbsoluteError();
 
         while (myProvisionalCount > 0) {
 
             if (state == State.INFEASIBLE && myProvisionalInCertificate || state == State.UNBOUNDED && this.isAnyAtProvisionalBound()) {
-                this.abandonProvisionalBounds(iteration);
-                return;
+                this.abandonProvisionalBounds();
+                return true;
             }
 
             if (!state.isSuccess() || !state.isFeasible()) {
-                return;
+                return false;
             }
 
             int[] reverse = mySimplex.getExcludedReverseMap();
@@ -2800,6 +2793,8 @@ abstract class SimplexSolver extends LinearSolver {
                 this.iterateToOptimal(iteration, true);
             }
         }
+
+        return false;
     }
 
     /**
