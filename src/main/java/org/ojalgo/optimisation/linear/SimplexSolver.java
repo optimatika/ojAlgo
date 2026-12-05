@@ -422,10 +422,7 @@ abstract class SimplexSolver extends LinearSolver {
     private static final int REPEATED_STATES = 100;
     /**
      * The dual iterations perturb the costs, see {@link #perturbCosts()}, once this many pivots have not
-     * moved the dual objective forward. In phase 1 the costs are perturbed from the start. The primal
-     * iterations perturb the bounds, see {@link #perturbBounds()}, after at least as many consecutive pivots
-     * that did not move the primal solution as there are constraints. Long degenerate stretches that end by
-     * themselves are common, and perturbing them makes the path longer.
+     * moved the dual objective forward. In phase 1 the costs are perturbed from the start.
      */
     private static final int STALLED_PIVOTS = 10;
 
@@ -771,15 +768,6 @@ abstract class SimplexSolver extends LinearSolver {
     private int myNbRepeatedStates = 0;
     private long myNbStates = 0L;
     /**
-     * The bounds of the variables flagged here are perturbed, see {@link #perturbBounds()}, and their
-     * unperturbed bounds are kept in the other two arrays, to be restored by {@link #restoreBounds()}. Sized
-     * to the number of variables, allocated lazily on first use.
-     */
-    private boolean[] myPerturbedBounds = null;
-    private int myPerturbedCount = 0;
-    private double[] myPerturbedLower = null;
-    private double[] myPerturbedUpper = null;
-    /**
      * Set by {@link #testPrimalExitRatio}: the step is unbounded only because {@link #PIVOT} or
      * {@link #PIVOT_GROWTH} rejected rows that bound it, rows that are accepted when the test is not strict.
      */
@@ -831,18 +819,6 @@ abstract class SimplexSolver extends LinearSolver {
      * The {@link #RECENT_STATES} most recent states, see {@link #isCycling()}, as a ring buffer.
      */
     private final long[] myRecentStates = new long[RECENT_STATES];
-    /**
-     * Variables that the primal iterations do not choose to enter, because their pivot made the basis
-     * singular, and how many they are, see {@link #reject(IterDescr)}. Sized to the number of variables,
-     * allocated lazily on first use.
-     */
-    private boolean[] myRejected = null;
-    private int myRejectedCount = 0;
-    /**
-     * All the candidates to enter had been rejected, and are candidates again, see
-     * {@link #resetRejected(boolean)}. Until the next pivot, a pivot that makes the basis singular is final.
-     */
-    private boolean myRejectedExhausted = false;
 
     /**
      * The simplex data structure (tableau) the algorithm operates on.
@@ -1101,7 +1077,7 @@ abstract class SimplexSolver extends LinearSolver {
         int[] excluded = mySimplex.excluded;
         for (int je = 0; je < excluded.length; je++) {
             int j = excluded[je];
-            if (j < n && (myRejectedCount == 0 || !myRejected[j])) {
+            if (j < n) {
 
                 ColumnState columnState = mySimplex.getColumnState(j);
                 double candidate = mySimplex.getReducedCost(je);
@@ -1386,47 +1362,6 @@ abstract class SimplexSolver extends LinearSolver {
     }
 
     /**
-     * Moves the bounds of the basic variables outwards, so that the primal steps are non-zero. Artificial and
-     * fixed variables, and those already perturbed, are left as they are. The unperturbed bounds are kept,
-     * and must be restored, see {@link #restoreBounds()}. The values of the basic variables then may be
-     * outside their (unperturbed) bounds, by about the size of the perturbation, and dual iterations finish
-     * the job.
-     */
-    private void perturbBounds() {
-
-        if (myPerturbedBounds == null) {
-            myPerturbedBounds = new boolean[mySimplex.n];
-            myPerturbedLower = new double[mySimplex.n];
-            myPerturbedUpper = new double[mySimplex.n];
-        }
-
-        int[] included = mySimplex.included;
-        for (int i = 0; i < included.length; i++) {
-            int j = included[i];
-
-            double lower = mySimplex.getLowerBound(j);
-            double upper = mySimplex.getUpperBound(j);
-
-            if (myPerturbedBounds[j] || mySimplex.isArtificial(j) || lower >= upper) {
-                continue;
-            }
-
-            myPerturbedBounds[j] = true;
-            myPerturbedLower[j] = lower;
-            myPerturbedUpper[j] = upper;
-            myPerturbedCount++;
-
-            if (Double.isFinite(lower)) {
-                lower -= SimplexSolver.perturbation(j, lower);
-            }
-            if (Double.isFinite(upper)) {
-                upper += SimplexSolver.perturbation(j, upper);
-            }
-            mySimplex.setBounds(j, lower, upper);
-        }
-    }
-
-    /**
      * Moves the costs of the non-basic variables away from zero, in the direction that keeps the basis dual
      * feasible, so that the dual steps are non-zero. Fixed variables are left as they are.
      * <p>
@@ -1460,53 +1395,6 @@ abstract class SimplexSolver extends LinearSolver {
         }
 
         return install;
-    }
-
-    /**
-     * A primal pivot made the basis singular – typically a pivot that is tiny relative to the other elements
-     * of its column, in a badly scaled model. Undo it, if the store can, see
-     * {@link SimplexStore#undoPivot(IterDescr)}, and do not choose the entering variable again until there
-     * are no other candidates. When there are none, the rejected variables are candidates again, and the next
-     * pivot that makes the basis singular is final.
-     *
-     * @return true if the pivot was undone
-     */
-    private boolean reject(final IterDescr iteration) {
-
-        if (myRejectedExhausted || !mySimplex.undoPivot(iteration)) {
-            return false;
-        }
-
-        if (myRejected == null) {
-            myRejected = new boolean[mySimplex.n];
-        }
-
-        myRejected[iteration.enter.column()] = true;
-        myRejectedCount++;
-
-        mySimplex.resetEdgeWeights();
-
-        return true;
-    }
-
-    /**
-     * All rejected variables are candidates to enter again, see {@link #reject(IterDescr)}.
-     *
-     * @param exhausted true if they are because there are no other candidates
-     * @return true if there were any rejected variables
-     */
-    private boolean resetRejected(final boolean exhausted) {
-
-        myRejectedExhausted = exhausted;
-
-        if (myRejectedCount == 0) {
-            return false;
-        }
-
-        Arrays.fill(myRejected, false);
-        myRejectedCount = 0;
-
-        return true;
     }
 
     /**
@@ -1602,27 +1490,6 @@ abstract class SimplexSolver extends LinearSolver {
         }
 
         myProvisionalReversed[col] = true;
-    }
-
-    /**
-     * Restores the bounds that {@link #perturbBounds()} perturbed, and recomputes the values of the basic
-     * variables. They may then be outside their bounds.
-     */
-    private void restoreBounds() {
-
-        if (myPerturbedCount == 0) {
-            return;
-        }
-
-        for (int j = 0; j < myPerturbedBounds.length; j++) {
-            if (myPerturbedBounds[j]) {
-                mySimplex.setBounds(j, myPerturbedLower[j], myPerturbedUpper[j]);
-                myPerturbedBounds[j] = false;
-            }
-        }
-        myPerturbedCount = 0;
-
-        mySimplex.recomputeBasicSolution();
     }
 
     /**
@@ -2319,13 +2186,8 @@ abstract class SimplexSolver extends LinearSolver {
 
     /**
      * If the iterations cycle, see {@link #isCycling()}, the state is set to FAILED.
-     *
-     * @param perturbBounds true if the bounds may be perturbed, see {@link #perturbBounds()}, when the
-     *                      iterations stall. They are restored before returning, and the values of the basic
-     *                      variables may then be outside their bounds. Only a revised store can recompute
-     *                      them, and only the caller can then continue with dual iterations.
      */
-    final void doPrimalIterations(final IterDescr iteration, final boolean resetEdgeWeights, final boolean perturbBounds) {
+    final void doPrimalIterations(final IterDescr iteration, final boolean resetEdgeWeights) {
 
         if (options.validate) {
             this.verifyPrimalFeasibility();
@@ -2336,11 +2198,6 @@ abstract class SimplexSolver extends LinearSolver {
         }
 
         this.forgetStates();
-        this.resetRejected(false);
-
-        boolean perturbable = perturbBounds && mySimplex instanceof RevisedStore;
-        int nbStalled = 0;
-        int stallLimit = Math.max(STALLED_PIVOTS, mySimplex.m);
 
         boolean done = false;
         while (this.isIterationAllowed() && !done) {
@@ -2351,7 +2208,7 @@ abstract class SimplexSolver extends LinearSolver {
 
                 state = State.FAILED;
 
-            } else if (this.getPrimalEnterCandidate(iteration) || this.resetRejected(true) && this.getPrimalEnterCandidate(iteration)) {
+            } else if (this.getPrimalEnterCandidate(iteration)) {
 
                 mySimplex.calculatePrimalDirection(iteration.enter);
 
@@ -2363,37 +2220,19 @@ abstract class SimplexSolver extends LinearSolver {
                 if (bounded) {
 
                     if (iteration.isBasisUpdate()) {
-
                         mySimplex.calculateDualDirection(iteration.exit);
                         if (!mySimplex.isPivotAccurate(iteration) && mySimplex.refactorise()) {
                             // Redo the iteration with the refactorised basis
                             continue;
                         }
                         mySimplex.updatePrimalEdgeWeights(iteration);
-
-                        ExitInfo exit = iteration.exit;
-                        double gap = exit.to == ColumnState.UPPER ? mySimplex.getUpperGap(exit.index) : mySimplex.getLowerGap(exit.index);
-                        nbStalled = gap <= RATIO_RELAX.getAbsoluteError() ? nbStalled + 1 : 0;
                     }
 
                     this.update(iteration);
 
-                    if (iteration.isBasisUpdate()) {
-                        if (mySimplex.isBasisSingular() && this.reject(iteration)) {
-                            // Try another entering variable
-                            continue;
-                        }
-                        myRejectedExhausted = false;
-                    }
-
                     myIncrementallyUpdated = true;
 
                     this.incrementIterationsCount();
-
-                    if (perturbable && nbStalled >= stallLimit) {
-                        this.perturbBounds();
-                        nbStalled = 0;
-                    }
 
                     if (this.isCycling()) {
                         state = State.FAILED;
@@ -2418,9 +2257,6 @@ abstract class SimplexSolver extends LinearSolver {
                 this.verifyPrimalFeasibility();
             }
         }
-
-        this.resetRejected(false);
-        this.restoreBounds();
     }
 
     /**
@@ -2632,7 +2468,7 @@ abstract class SimplexSolver extends LinearSolver {
                 } else if (nbPrimalRounds++ < PRIMAL_ROUNDS) {
                     // Primal feasible but (marginally) not dual feasible - finish with primal iterations
                     // rather than reporting a merely FEASIBLE point
-                    this.doPrimalIterations(iteration, true, true);
+                    this.doPrimalIterations(iteration, true);
                 }
             }
 
@@ -2769,7 +2605,7 @@ abstract class SimplexSolver extends LinearSolver {
 
             if (reversed) {
                 state = State.FEASIBLE;
-                this.doPrimalIterations(iteration, true, true);
+                this.doPrimalIterations(iteration, true);
                 continue;
             }
 

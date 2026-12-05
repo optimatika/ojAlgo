@@ -1074,17 +1074,6 @@ abstract class SimplexStore {
         }
     }
 
-    /**
-     * Undo a pivot that made the basis singular, see {@link #isBasisSingular()}: the variable that entered is
-     * at the bound it came from again, and the variable that left is basic again. The default does nothing: a
-     * tableau is never singular.
-     *
-     * @return true if the pivot was undone
-     */
-    boolean undoPivot(final IterDescr iteration) {
-        return false;
-    }
-
     final void update(final int exit, final int exclEnter) {
 
         int inclExit = included[exit];
