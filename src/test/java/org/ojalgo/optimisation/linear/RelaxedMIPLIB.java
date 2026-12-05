@@ -41,6 +41,9 @@ import org.ojalgo.type.context.NumberContext;
  * values computed with HiGHS and SCIP – used where the two agree to 1E-6 (relative). Per-test javadoc gives
  * the size of the model, the MIPLIB editions it is in, and where its value comes from.
  * <p>
+ * The optimal values are compared at 8 significant digits, and the solutions validated at 6 decimals, unless
+ * a test's javadoc says otherwise, and why.
+ * <p>
  * 38 of the models are integer infeasible, but no LP relaxation is: those tests expect an optimal value, as
  * the others. The 2 unbounded MIPs, {@code neos-4477313-unzha} and {@code neos-4954357-bednja}, have
  * unbounded relaxations, and their tests expect that.
@@ -60,7 +63,10 @@ import org.ojalgo.type.context.NumberContext;
  */
 public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileTest {
 
-    private static final NumberContext ACCURACY = NumberContext.of(6, 4);
+    /**
+     * The default: the optimal value compared at 8 significant digits, the solution validated at 6 decimals.
+     */
+    private static final NumberContext ACCURACY = NumberContext.of(8, 6);
 
     private static void doTest(final String name, final String expMinValString, final String expMaxValString, final NumberContext accuracy) {
 
@@ -993,12 +999,13 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * egout — 98 rows × 141 columns, 392 non-zeros, 55 integer variables. In MIPLIB 2.0 and 3.0.
      * <ul>
      * <li>LP relaxation: 149.589 (MIPLIB 3.0 catalog).
-     * <li>Expected value as published, 6 significant digits.
+     * <li>Compared at 6 significant digits, not 8: the published value has 6, and is 2E-6 (relative) from the
+     * optimum.
      * </ul>
      */
     @Test
     public void testEgout() {
-        RelaxedMIPLIB.doTest("egout.mps", "149.589", null, null);
+        RelaxedMIPLIB.doTest("egout.mps", "149.589", null, NumberContext.of(6, 6));
     }
 
     /**
@@ -1316,12 +1323,13 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * fixnet6 — 478 rows × 878 columns, 2550 non-zeros, 378 integer variables. In MIPLIB 2.0, 3.0 and 2003.
      * <ul>
      * <li>LP relaxation: 1200.88 (MIPLIB 3.0 catalog).
-     * <li>Expected value as published, 6 significant digits.
+     * <li>Compared at 6 significant digits, not 8: the published value has 6, and is 3E-6 (relative) from the
+     * optimum.
      * </ul>
      */
     @Test
     public void testFixnet6() {
-        RelaxedMIPLIB.doTest("fixnet6.mps", "1200.88", null, null);
+        RelaxedMIPLIB.doTest("fixnet6.mps", "1200.88", null, NumberContext.of(6, 6));
     }
 
     /**
@@ -1373,12 +1381,13 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * gen — 780 rows × 870 columns, 3174 non-zeros, 150 integer variables. In MIPLIB 2.0, 3.0 and 2017.
      * <ul>
      * <li>LP relaxation: 112130.0 (MIPLIB 3.0 catalog).
-     * <li>Expected value as published, 7 significant digits.
+     * <li>Compared at 7 significant digits, not 8: the published value has 7, and is 4E-7 (relative) from the
+     * optimum.
      * </ul>
      */
     @Test
     public void testGen() {
-        RelaxedMIPLIB.doTest("gen.mps", "112130.0", null, null);
+        RelaxedMIPLIB.doTest("gen.mps", "112130.0", null, NumberContext.of(7, 6));
     }
 
     /**
@@ -1798,12 +1807,13 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * l152lav — 97 rows × 1989 columns, 11911 non-zeros, 1989 integer variables. In MIPLIB 2.0 and 3.0.
      * <ul>
      * <li>LP relaxation: 4656.36 (MIPLIB 3.0 catalog).
-     * <li>Expected value as published, 6 significant digits.
+     * <li>Compared at 7 significant digits, not 8: the published value has 6, and is 8E-7 (relative) from the
+     * optimum.
      * </ul>
      */
     @Test
     public void testL152lav() {
-        RelaxedMIPLIB.doTest("l152lav.mps", "4656.36", null, null);
+        RelaxedMIPLIB.doTest("l152lav.mps", "4656.36", null, NumberContext.of(7, 6));
     }
 
     /**
@@ -1866,12 +1876,13 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * lseu — 28 rows × 89 columns, 394 non-zeros, 89 integer variables. In MIPLIB 2.0 and 3.0.
      * <ul>
      * <li>LP relaxation: 834.68 (MIPLIB 3.0 catalog).
-     * <li>Expected value as published, 5 significant digits.
+     * <li>Compared at 6 significant digits, not 8: the published value has 5, and is 3E-6 (relative) from the
+     * optimum.
      * </ul>
      */
     @Test
     public void testLseu() {
-        RelaxedMIPLIB.doTest("lseu.mps", "834.68", null, null);
+        RelaxedMIPLIB.doTest("lseu.mps", "834.68", null, NumberContext.of(6, 6));
     }
 
     /**
@@ -2290,12 +2301,13 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * mod008 — 6 rows × 319 columns, 1562 non-zeros, 319 integer variables. In MIPLIB 2.0 and 3.0.
      * <ul>
      * <li>LP relaxation: 290.93 (MIPLIB 3.0 catalog).
-     * <li>Expected value as published, 5 significant digits.
+     * <li>Compared at 6 significant digits, not 8: the published value has 5, and is 4E-6 (relative) from the
+     * optimum.
      * </ul>
      */
     @Test
     public void testMod008() {
-        RelaxedMIPLIB.doTest("mod008.mps", "290.93", null, null);
+        RelaxedMIPLIB.doTest("mod008.mps", "290.93", null, NumberContext.of(6, 6));
     }
 
     /**
@@ -2313,12 +2325,13 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * mod010 — 146 rows × 2655 columns, 13858 non-zeros, 2655 integer variables. In MIPLIB 2.0, 3.0 and 2017.
      * <ul>
      * <li>LP relaxation: 6532.08 (MIPLIB 3.0 catalog).
-     * <li>Expected value as published, 6 significant digits.
+     * <li>Compared at 7 significant digits, not 8: the published value has 6, and is 5E-7 (relative) from the
+     * optimum.
      * </ul>
      */
     @Test
     public void testMod010() {
-        RelaxedMIPLIB.doTest("mod010.mps", "6532.08", null, null);
+        RelaxedMIPLIB.doTest("mod010.mps", "6532.08", null, NumberContext.of(7, 6));
     }
 
     /**
@@ -3153,11 +3166,13 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * neos-3703351-marne — 4123 rows × 8827 columns, 60963 non-zeros, 1382 integer variables. In MIPLIB 2017.
      * <ul>
      * <li>LP relaxation: 3.1705621039E+05 (computed: HiGHS and SCIP agree).
+     * <li>Validated at 5 decimals, not 6: two equality rows end 1.5E-6 from their right hand side, 0. That is
+     * round-off relative to their terms, which sum to 1.4E8.
      * </ul>
      */
     @Test
     public void testNeos_3703351_marne() {
-        RelaxedMIPLIB.doTest("neos-3703351-marne.mps", "3.1705621039E+05", null, null);
+        RelaxedMIPLIB.doTest("neos-3703351-marne.mps", "3.1705621039E+05", null, NumberContext.of(8, 5));
     }
 
     /**
@@ -4374,12 +4389,13 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * p0033 — 16 rows × 33 columns, 131 non-zeros, 33 integer variables. In MIPLIB 2.0 and 3.0.
      * <ul>
      * <li>LP relaxation: 2520.57 (MIPLIB 3.0 catalog).
-     * <li>Expected value as published, 6 significant digits.
+     * <li>Compared at 7 significant digits, not 8: the published value has 6, and is 7E-7 (relative) from the
+     * optimum.
      * </ul>
      */
     @Test
     public void testP0033() {
-        RelaxedMIPLIB.doTest("p0033.mps", "2520.57", null, null);
+        RelaxedMIPLIB.doTest("p0033.mps", "2520.57", null, NumberContext.of(7, 6));
     }
 
     /**
@@ -5024,12 +5040,13 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * rgn — 24 rows × 180 columns, 540 non-zeros, 100 integer variables. In MIPLIB 2.0 and 3.0.
      * <ul>
      * <li>LP relaxation: 48.7999 (MIPLIB 3.0 catalog).
-     * <li>Expected value as published, 6 significant digits.
+     * <li>Compared at 6 significant digits, not 8: the published value has 6, and is 2E-6 (relative) from the
+     * optimum.
      * </ul>
      */
     @Test
     public void testRgn() {
-        RelaxedMIPLIB.doTest("rgn.mps", "48.7999", null, null);
+        RelaxedMIPLIB.doTest("rgn.mps", "48.7999", null, NumberContext.of(6, 6));
     }
 
     /**
@@ -5684,12 +5701,13 @@ public class RelaxedMIPLIB extends OptimisationLinearTests implements ModelFileT
      * vpm1 — 234 rows × 378 columns, 917 non-zeros, 168 integer variables. In MIPLIB 2.0 and 3.0.
      * <ul>
      * <li>LP relaxation: 15.4167 (MIPLIB 3.0 catalog).
-     * <li>Expected value as published, 6 significant digits.
+     * <li>Compared at 6 significant digits, not 8: the published value has 6, and is 2E-6 (relative) from the
+     * optimum.
      * </ul>
      */
     @Test
     public void testVpm1() {
-        RelaxedMIPLIB.doTest("vpm1.mps", "15.4167", null, null);
+        RelaxedMIPLIB.doTest("vpm1.mps", "15.4167", null, NumberContext.of(6, 6));
     }
 
     /**
