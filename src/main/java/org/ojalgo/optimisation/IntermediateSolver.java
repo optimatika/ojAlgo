@@ -300,8 +300,11 @@ public abstract class IntermediateSolver implements Optimisation.Solver {
     protected final Optimisation.Solver getSolver() {
         if (mySolver == null) {
             myModel.setIntegrationSwitch(ExpressionsBasedModel.IntegrationProperty.SOLVER_ONLY_BOUNDS, !mySolverOnlyBounds.isEmpty());
-            mySolver = this.generateSolver(myModel);
-            myModel.setIntegrationSwitch(ExpressionsBasedModel.IntegrationProperty.SOLVER_ONLY_BOUNDS, false);
+            try {
+                mySolver = this.generateSolver(myModel);
+            } finally {
+                myModel.setIntegrationSwitch(ExpressionsBasedModel.IntegrationProperty.SOLVER_ONLY_BOUNDS, false);
+            }
             this.applySolverOnlyBounds();
         }
         return mySolver;
