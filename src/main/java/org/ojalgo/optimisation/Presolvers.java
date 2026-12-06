@@ -459,10 +459,11 @@ public abstract class Presolvers {
 
     /**
      * Fixes the variable at the common level of the lower and upper bounds, if there are both and they are
-     * equal at the given precision. When the bounds differ, the discarded range is also measured in the units
-     * of the variable's largest coefficient (constraint coefficients, and objective coefficients times the
-     * contribution weight). If it is not negligible there the model is badly scaled, and a warning is printed
-     * to standard error, at most once per model.
+     * equal at the given precision. If the lower bound is less than the upper, the range must also be small
+     * relative to the bounds, or all of it zero at the precision's scale. When the bounds differ, the
+     * discarded range is also measured in the units of the variable's largest coefficient (constraint
+     * coefficients, and objective coefficients times the contribution weight). If it is not negligible there
+     * the model is badly scaled, and a warning is printed to standard error, at most once per model.
      * <p>
      * An integer variable, with integer bounds, is fixed only if the bounds are equal or cross, and then at
      * an integer. If the lower bound is less than the upper, there is more than one integer value to choose
@@ -480,6 +481,10 @@ public abstract class Presolvers {
         BigDecimal level = precision.common(lower, upper);
 
         if (level == null) {
+            return false;
+        }
+
+        if (lower.compareTo(upper) < 0 && !precision.isSmall(lower.abs().max(upper.abs()), upper.subtract(lower))) {
             return false;
         }
 

@@ -219,6 +219,46 @@ public class PresolveTest extends OptimisationTests {
     }
 
     /**
+     * https://github.com/tatasss/satisfactory-copilot/issues/58
+     * <p>
+     * DEMAND and CAP limit x to [1e-4, 1.000004e-4]. That range is within the absolute feasibility tolerance,
+     * but not small relative to x. LINK and BUDGET limit x further, to at most 1.000000001e-4. Presolve used
+     * to fix x at the midpoint, 1.000002e-4, before LINK and BUDGET had been applied, and then declare the
+     * model infeasible. The names decide in which order the constraints are checked.
+     */
+    @Test
+    void testRelativelyWideRange() {
+
+        List<Integer> names = new ArrayList<>(List.of(0, 1, 2, 3));
+
+        for (long seed = 1L; seed <= 10L; seed++) {
+
+            Collections.shuffle(names, new Random(seed));
+
+            ExpressionsBasedModel model = new ExpressionsBasedModel();
+
+            Variable x = model.newVariable("x").lower(0).weight(1);
+            Variable y = model.newVariable("y").lower(0);
+            Variable r = model.newVariable("r").lower(0);
+
+            model.newExpression(names.get(0) + "DEMAND").set(x, 20).lower(0.002);
+            model.newExpression(names.get(1) + "CAP").set(x, 1).set(y, 1).upper(1.000004E-4);
+            model.newExpression(names.get(2) + "LINK").set(r, 1).set(x, -1000).level(0);
+            model.newExpression(names.get(3) + "BUDGET").set(r, 1).upper(0.1000000001);
+
+            model.simplify();
+
+            TestUtils.assertFalse(model.isInfeasible());
+
+            Result result = model.minimise();
+
+            TestUtils.assertStateNotLessThanOptimal(result);
+            TestUtils.assertEquals(1E-4, result.getValue());
+            TestUtils.assertTrue(model.validate(result));
+        }
+    }
+
+    /**
      * Presolve writes its conclusions (infeasibility and redundancy flags, tightened variable limits) into
      * the model, and nothing undoes them when the model is changed and solved again. A known, long-standing,
      * problem. Here the first solve is infeasible, and the second, after the limits have been relaxed, still

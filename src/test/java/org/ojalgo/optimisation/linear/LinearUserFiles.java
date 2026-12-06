@@ -177,6 +177,19 @@ public class LinearUserFiles extends OptimisationLinearTests implements ModelFil
     /**
      * https://github.com/tatasss/satisfactory-copilot/issues/58
      * <p>
+     * The third level of a lexicographic solve: minimise level:MACHINES, with the two previous levels frozen
+     * as constraints. Presolve used to declare it infeasible. The optimum is 1/22500. Presolve fixes the
+     * surplus of quartz crystals within the feasibility tolerance, and the value found is 5e-7 (relative)
+     * above that.
+     */
+    @Test
+    public void testQuartzPresolve() {
+        LinearUserFiles.doTest("quartz-presolve.ebm", "4.4444444444444444E-5", null, NumberContext.of(7, 8));
+    }
+
+    /**
+     * https://github.com/tatasss/satisfactory-copilot/issues/58
+     * <p>
      * Maximise lambda, the only objective variable, bounded to [0, 9e7]. The optimum is limited by the crude
      * oil cap (e:Desc_LiquidOil_C <= 12600).
      */
