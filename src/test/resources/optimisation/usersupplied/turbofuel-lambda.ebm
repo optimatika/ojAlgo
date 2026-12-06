@@ -1,0 +1,2005 @@
+V	lambda	0	90000000	1	false	
+V	n:Recipe_IronPlate_C	0			false	
+V	n:Recipe_IronRod_C	0			false	
+V	n:Recipe_IngotIron_C	0			false	
+V	n:Recipe_Biomass_Leaves_C	0			false	
+V	n:Recipe_Biomass_Wood_C	0			false	
+V	n:Recipe_Cable_C	0			false	
+V	n:Recipe_Wire_C	0			false	
+V	n:Recipe_IngotCopper_C	0			false	
+V	n:Recipe_Concrete_C	0			false	
+V	n:Recipe_IronPlateReinforced_C	0			false	
+V	n:Recipe_Screw_C	0			false	
+V	n:Recipe_SteelBeam_C	0			false	
+V	n:Recipe_SteelPipe_C	0			false	
+V	n:Recipe_IngotSteel_C	0			false	
+V	n:Recipe_SpaceElevatorPart_2_C	0			false	
+V	n:Recipe_Silica_C	0			false	
+V	n:Recipe_ResidualFuel_C	0			false	
+V	n:Recipe_Plastic_C	0			false	
+V	n:Recipe_CircuitBoard_C	0			false	
+V	n:Recipe_Rubber_C	0			false	
+V	n:Recipe_ResidualRubber_C	0			false	
+V	n:Recipe_LiquidFuel_C	0			false	
+V	n:Recipe_ResidualPlastic_C	0			false	
+V	n:Recipe_PetroleumCoke_C	0			false	
+V	n:Recipe_EncasedIndustrialBeam_C	0			false	
+V	n:Recipe_Motor_C	0			false	
+V	n:Recipe_Stator_C	0			false	
+V	n:Recipe_SpaceElevatorPart_3_C	0			false	
+V	n:Recipe_Quickwire_C	0			false	
+V	n:Recipe_QuartzCrystal_C	0			false	
+V	n:Recipe_CrystalOscillator_C	0			false	
+V	n:Recipe_NitricAcid_C	0			false	
+V	n:Recipe_PlutoniumFuelRod_C	0			false	
+V	n:Recipe_PlutoniumCell_C	0			false	
+V	n:Recipe_PressureConversionCube_C	0			false	
+V	n:Recipe_Plutonium_C	0			false	
+V	n:Recipe_NonFissileUranium_C	0			false	
+V	n:Recipe_CopperDust_C	0			false	
+V	n:Recipe_SpaceElevatorPart_9_C	0			false	
+V	n:Recipe_PackagedNitricAcid_C	0			false	
+V	n:Recipe_UnpackageNitricAcid_C	0			false	
+V	n:Recipe_TimeCrystal_C	0			false	
+V	n:Recipe_Diamond_C	0			false	
+V	n:Recipe_SAMFluctuator_C	0			false	
+V	n:Recipe_IngotSAM_C	0			false	
+V	n:Recipe_Coal_Iron_C	0			false	
+V	n:Recipe_Coal_Limestone_C	0			false	
+V	n:Recipe_Copper_Quartz_C	0			false	
+V	n:Recipe_Iron_Limestone_C	0			false	
+V	n:Recipe_Quartz_Coal_C	0			false	
+V	n:Recipe_FicsiteMesh_C	0			false	
+V	n:Recipe_FicsiteIngot_Iron_C	0			false	
+V	n:Recipe_FicsiteIngot_AL_C	0			false	
+V	n:Recipe_FicsiteIngot_CAT_C	0			false	
+V	n:Recipe_SpaceElevatorPart_10_C	0			false	
+V	n:Recipe_Bauxite_Copper_C	0			false	
+V	n:Recipe_Nitrogen_Bauxite_C	0			false	
+V	n:Recipe_Quartz_Bauxite_C	0			false	
+V	n:Recipe_Caterium_Copper_C	0			false	
+V	n:Recipe_Caterium_Quartz_C	0			false	
+V	n:Recipe_Nitrogen_Caterium_C	0			false	
+V	n:Recipe_Bauxite_Caterium_C	0			false	
+V	n:Recipe_Copper_Sulfur_C	0			false	
+V	n:Recipe_Limestone_Sulfur_C	0			false	
+V	n:Recipe_Sulfur_Coal_C	0			false	
+V	n:Recipe_Sulfur_Iron_C	0			false	
+V	n:Recipe_Uranium_Bauxite_C	0			false	
+V	n:Recipe_DarkEnergy_C	0			false	
+V	n:Recipe_QuantumEnergy_C	0			false	
+V	n:Recipe_DarkMatter_C	0			false	
+V	n:Recipe_SuperpositionOscillator_C	0			false	
+V	n:Recipe_TemporalProcessor_C	0			false	
+V	n:Recipe_SpaceElevatorPart_12_C	0			false	
+V	n:Recipe_HeatSink_C	0			false	
+V	n:Recipe_CoolingSystem_C	0			false	
+V	n:Recipe_FusedModularFrame_C	0			false	
+V	n:Recipe_GasTank_C	0			false	
+V	n:Recipe_PackagedNitrogen_C	0			false	
+V	n:Recipe_UnpackageNitrogen_C	0			false	
+V	n:Recipe_ElectromagneticControlRod_C	0			false	
+V	n:Recipe_SpaceElevatorPart_6_C	0			false	
+V	n:Recipe_UraniumCell_C	0			false	
+V	n:Recipe_NuclearFuelRod_C	0			false	
+V	n:Recipe_MotorTurbo_C	0			false	
+V	n:Recipe_SpaceElevatorPart_8_C	0			false	
+V	n:Recipe_ComputerSuper_C	0			false	
+V	n:Recipe_AluminumCasing_C	0			false	
+V	n:Recipe_AluminumSheet_C	0			false	
+V	n:Recipe_IngotAluminum_C	0			false	
+V	n:Recipe_AluminaSolution_C	0			false	
+V	n:Recipe_AluminumScrap_C	0			false	
+V	n:Recipe_PackagedAlumina_C	0			false	
+V	n:Recipe_UnpackageAlumina_C	0			false	
+V	n:Recipe_RadioControlUnit_C	0			false	
+V	n:Recipe_FluidCanister_C	0			false	
+V	n:Recipe_Fuel_C	0			false	
+V	n:Recipe_PackagedTurboFuel_C	0			false	
+V	n:Recipe_UnpackageFuel_C	0			false	
+V	n:Recipe_UnpackageTurboFuel_C	0			false	
+V	n:Recipe_LiquidBiofuel_C	0			false	
+V	n:Recipe_PackagedBiofuel_C	0			false	
+V	n:Recipe_UnpackageBioFuel_C	0			false	
+V	n:Recipe_PackagedCrudeOil_C	0			false	
+V	n:Recipe_UnpackageOil_C	0			false	
+V	n:Recipe_PackagedOilResidue_C	0			false	
+V	n:Recipe_UnpackageOilResidue_C	0			false	
+V	n:Recipe_PackagedWater_C	0			false	
+V	n:Recipe_UnpackageWater_C	0			false	
+V	n:Recipe_Alternate_Coal_1_C	0			false	
+V	n:Recipe_Alternate_Coal_2_C	0			false	
+V	n:Recipe_Computer_C	0			false	
+V	n:Recipe_ModularFrameHeavy_C	0			false	
+V	n:Recipe_SpaceElevatorPart_4_C	0			false	
+V	n:Recipe_SpaceElevatorPart_5_C	0			false	
+V	n:Recipe_HighSpeedConnector_C	0			false	
+V	n:Recipe_ModularFrame_C	0			false	
+V	n:Recipe_Rotor_C	0			false	
+V	n:Recipe_CopperSheet_C	0			false	
+V	n:Recipe_SpaceElevatorPart_1_C	0			false	
+V	n:Recipe_Biofuel_C	0			false	
+V	n:Recipe_AILimiter_C	0			false	
+V	n:Recipe_FilterHazmat_C	0			false	
+V	n:Recipe_IngotCaterium_C	0			false	
+V	n:Recipe_Ficsonium_C	0			false	
+V	n:Recipe_FicsoniumFuelRod_C	0			false	
+V	n:Recipe_SingularityCell_C	0			false	
+V	n:Recipe_SpaceElevatorPart_11_C	0			false	
+V	n:Recipe_Battery_C	0			false	
+V	n:Recipe_SulfuricAcid_C	0			false	
+V	n:Recipe_SpaceElevatorPart_7_C	0			false	
+V	n:Recipe_PackagedSulfuricAcid_C	0			false	
+V	n:Recipe_UnpackageSulfuricAcid_C	0			false	
+V	n:Recipe_Alternate_Wire_2_C	0			false	
+V	n:Recipe_Alternate_Wire_1_C	0			false	
+V	n:Recipe_Alternate_UraniumCell_1_C	0			false	
+V	n:Recipe_Alternate_TurboMotor_1_C	0			false	
+V	n:Recipe_Alternate_Stator_C	0			false	
+V	n:Recipe_Alternate_Silica_C	0			false	
+V	n:Recipe_Alternate_Screw_2_C	0			false	
+V	n:Recipe_Alternate_Screw_C	0			false	
+V	n:Recipe_Alternate_Rotor_C	0			false	
+V	n:Recipe_Alternate_EncasedIndustrialBeam_C	0			false	
+V	n:Recipe_Alternate_ReinforcedIronPlate_2_C	0			false	
+V	n:Recipe_Alternate_ReinforcedIronPlate_1_C	0			false	
+V	n:Recipe_Alternate_RadioControlUnit_1_C	0			false	
+V	n:Recipe_Alternate_Quickwire_C	0			false	
+V	n:Recipe_Alternate_Plastic_1_C	0			false	
+V	n:Recipe_Alternate_NuclearFuelRod_1_C	0			false	
+V	n:Recipe_Alternate_Motor_1_C	0			false	
+V	n:Recipe_Alternate_ModularFrame_C	0			false	
+V	n:Recipe_Alternate_IngotSteel_2_C	0			false	
+V	n:Recipe_Alternate_IngotSteel_1_C	0			false	
+V	n:Recipe_Alternate_IngotIron_C	0			false	
+V	n:Recipe_Alternate_HighSpeedConnector_C	0			false	
+V	n:Recipe_Alternate_ModularFrameHeavy_C	0			false	
+V	n:Recipe_Alternate_HeatSink_1_C	0			false	
+V	n:Recipe_Alternate_Gunpowder_1_C	0			false	
+V	n:Recipe_Alternate_ElectromagneticControlRod_1_C	0			false	
+V	n:Recipe_Alternate_CrystalOscillator_C	0			false	
+V	n:Recipe_Alternate_Concrete_C	0			false	
+V	n:Recipe_Alternate_Computer_2_C	0			false	
+V	n:Recipe_Alternate_Computer_1_C	0			false	
+V	n:Recipe_Alternate_CircuitBoard_2_C	0			false	
+V	n:Recipe_Alternate_CircuitBoard_1_C	0			false	
+V	n:Recipe_Alternate_Cable_2_C	0			false	
+V	n:Recipe_Alternate_Cable_1_C	0			false	
+V	n:Recipe_Alternate_Silica_Distilled_C	0			false	
+V	n:Recipe_Alternate_Quartz_Purified_C	0			false	
+V	n:Recipe_Alternate_Quartz_Fused_C	0			false	
+V	n:Recipe_Alternate_IronIngot_Leached_C	0			false	
+V	n:Recipe_Alternate_IronIngot_Basic_C	0			false	
+V	n:Recipe_Alternate_CopperIngot_Tempered_C	0			false	
+V	n:Recipe_Alternate_CopperIngot_Leached_C	0			false	
+V	n:Recipe_Alternate_CateriumIngot_Tempered_C	0			false	
+V	n:Recipe_Alternate_CateriumIngot_Leached_C	0			false	
+V	n:Recipe_Alternate_SteelPipe_Molded_C	0			false	
+V	n:Recipe_Alternate_SteelPipe_Iron_C	0			false	
+V	n:Recipe_Alternate_SteelCastedPlate_C	0			false	
+V	n:Recipe_Alternate_SteelBeam_Molded_C	0			false	
+V	n:Recipe_Alternate_SteelBeam_Aluminum_C	0			false	
+V	n:Recipe_Alternate_AluminumRod_C	0			false	
+V	n:Recipe_Alternate_AILimiter_Plastic_C	0			false	
+V	n:Recipe_Alternate_TurboPressureMotor_C	0			false	
+V	n:Recipe_Alternate_TurboBlendFuel_C	0			false	
+V	n:Recipe_Alternate_SuperStateComputer_C	0			false	
+V	n:Recipe_Alternate_SloppyAlumina_C	0			false	
+V	n:Recipe_Alternate_RadioControlSystem_C	0			false	
+V	n:Recipe_Alternate_PlutoniumFuelUnit_C	0			false	
+V	n:Recipe_Alternate_OCSupercomputer_C	0			false	
+V	n:Recipe_Alternate_InstantScrap_C	0			false	
+V	n:Recipe_Alternate_InstantPlutoniumCell_C	0			false	
+V	n:Recipe_Alternate_HeatFusedFrame_C	0			false	
+V	n:Recipe_Alternate_FertileUranium_C	0			false	
+V	n:Recipe_Alternate_ElectricMotor_C	0			false	
+V	n:Recipe_Alternate_DilutedFuel_C	0			false	
+V	n:Recipe_Alternate_CoolingDevice_C	0			false	
+V	n:Recipe_Alternate_ClassicBattery_C	0			false	
+V	n:Recipe_Alternate_AutomatedMiner_C	0			false	
+V	n:Recipe_Alternate_AlcladCasing_C	0			false	
+V	n:Recipe_Alternate_WetConcrete_C	0			false	
+V	n:Recipe_Alternate_TurboHeavyFuel_C	0			false	
+V	n:Recipe_Alternate_SteelRod_C	0			false	
+V	n:Recipe_Alternate_SteelCanister_C	0			false	
+V	n:Recipe_Alternate_SteamedCopperSheet_C	0			false	
+V	n:Recipe_Alternate_RubberConcrete_C	0			false	
+V	n:Recipe_Alternate_RecycledRubber_C	0			false	
+V	n:Recipe_Alternate_PureQuartzCrystal_C	0			false	
+V	n:Recipe_Alternate_PureIronIngot_C	0			false	
+V	n:Recipe_Alternate_PureCopperIngot_C	0			false	
+V	n:Recipe_Alternate_PureCateriumIngot_C	0			false	
+V	n:Recipe_PureAluminumIngot_C	0			false	
+V	n:Recipe_Alternate_PolymerResin_C	0			false	
+V	n:Recipe_Alternate_PlasticSmartPlating_C	0			false	
+V	n:Recipe_Alternate_HighSpeedWiring_C	0			false	
+V	n:Recipe_Alternate_HeavyOilResidue_C	0			false	
+V	n:Recipe_Alternate_HeavyFlexibleFrame_C	0			false	
+V	n:Recipe_Alternate_FusedWire_C	0			false	
+V	n:Recipe_Alternate_FlexibleFramework_C	0			false	
+V	n:Recipe_Alternate_ElectrodeCircuitBoard_C	0			false	
+V	n:Recipe_Alternate_ElectroAluminumScrap_C	0			false	
+V	n:Recipe_Alternate_DilutedPackagedFuel_C	0			false	
+V	n:Recipe_Alternate_CopperRotor_C	0			false	
+V	n:Recipe_Alternate_CopperAlloyIngot_C	0			false	
+V	n:Recipe_Alternate_CokeSteelIngot_C	0			false	
+V	n:Recipe_Alternate_CoatedIronPlate_C	0			false	
+V	n:Recipe_Alternate_CoatedIronCanister_C	0			false	
+V	n:Recipe_Alternate_CoatedCable_C	0			false	
+V	n:Recipe_Alternate_BoltedFrame_C	0			false	
+V	n:Recipe_Alternate_AdheredIronPlate_C	0			false	
+V	n:Recipe_Alternate_RocketFuel_Nitro_C	0			false	
+V	n:Recipe_Alternate_IonizedFuel_Dark_C	0			false	
+V	n:Recipe_Alternate_Diamond_Turbo_C	0			false	
+V	n:Recipe_Alternate_Diamond_Pink_C	0			false	
+V	n:Recipe_Alternate_Diamond_Petroleum_C	0			false	
+V	n:Recipe_Alternate_Diamond_OilBased_C	0			false	
+V	n:Recipe_Alternate_Diamond_Cloudy_C	0			false	
+V	n:Recipe_Alternate_DarkMatter_Trap_C	0			false	
+V	n:Recipe_Alternate_DarkMatter_Crystallization_C	0			false	
+V	n:Synthetic_WaterExtraction_C	0			false	
+V	e:Desc_LiquidOil_C	0	12600.0		false	
+V	e:Desc_NitrogenGas_C	0	12000.0		false	
+V	e:Desc_OreIron_C	0	92100.0		false	
+V	e:Desc_Coal_C	0	42300.0		false	
+V	e:Desc_OreCopper_C	0	36900.0		false	
+V	e:Desc_Stone_C	0	69300.0		false	
+V	e:Desc_RawQuartz_C	0	13500.0		false	
+V	e:Desc_SAM_C	0	10200.0		false	
+V	e:Desc_OreBauxite_C	0	12300.0		false	
+V	e:Desc_OreGold_C	0	15000.0		false	
+V	e:Desc_Sulfur_C	0	10800.0		false	
+V	e:Desc_OreUranium_C	0	2100.0		false	
+V	s:Desc_Fuel_C	0			false	
+V	s:Desc_IronPlate_C	0			false	
+V	s:Desc_IronRod_C	0			false	
+V	s:Desc_Cable_C	0			false	
+V	s:Desc_IronPlateReinforced_C	0			false	
+V	s:Desc_Wire_C	0			false	
+V	s:Desc_IronIngot_C	0			false	
+V	s:Desc_SteelIngot_C	0			false	
+V	s:Desc_HazmatFilter_C	0			false	
+V	s:Desc_Filter_C	0			false	
+V	s:Desc_AluminumCasing_C	0			false	
+V	s:Desc_AluminumIngot_C	0			false	
+V	s:Desc_AluminumPlate_C	0			false	
+V	s:Desc_AluminumPlateReinforced_C	0			false	
+V	s:Desc_AluminumScrap_C	0			false	
+V	s:Desc_Computer_C	0			false	
+V	s:Desc_CopperIngot_C	0			false	
+V	s:Desc_CopperSheet_C	0			false	
+V	s:Desc_ModularFrame_C	0			false	
+V	s:Desc_ModularFrameHeavy_C	0			false	
+V	s:Desc_Motor_C	0			false	
+V	s:Desc_Rotor_C	0			false	
+V	s:Desc_SteelPipe_C	0			false	
+V	s:Desc_SteelPlate_C	0			false	
+V	s:Desc_SteelPlateReinforced_C	0			false	
+V	s:Desc_PackagedIonizedFuel_C	0			false	
+V	s:Desc_PackagedRocketFuel_C	0			false	
+V	s:Desc_TurboFuel_C	0			false	
+V	s:Desc_Cement_C	0			false	
+V	s:Desc_IronScrew_C	0			false	
+V	s:Desc_SpaceElevatorPart_1_C	0			false	
+V	s:Desc_SpaceElevatorPart_2_C	0			false	
+V	s:Desc_SpaceElevatorPart_3_C	0			false	
+V	s:Desc_SpaceElevatorPart_4_C	0			false	
+V	s:Desc_SpaceElevatorPart_5_C	0			false	
+V	s:Desc_SpaceElevatorPart_6_C	0			false	
+V	s:Desc_SpaceElevatorPart_7_C	0			false	
+V	s:Desc_SpaceElevatorPart_8_C	0			false	
+V	s:Desc_SpaceElevatorPart_9_C	0			false	
+V	s:Desc_SpaceElevatorPart_11_C	0			false	
+V	s:Desc_SpaceElevatorPart_12_C	0			false	
+V	s:Desc_SpaceElevatorPart_10_C	0			false	
+V	s:Desc_Silica_C	0			false	
+V	s:Desc_Plastic_C	0			false	
+V	s:Desc_CircuitBoard_C	0			false	
+V	s:Desc_Rubber_C	0			false	
+V	s:Desc_PolymerResin_C	0			false	
+V	s:Desc_PetroleumCoke_C	0			false	
+V	s:Desc_HighSpeedWire_C	0			false	
+V	s:Desc_HighSpeedConnector_C	0			false	
+V	s:Desc_CoolingSystem_C	0			false	
+V	s:Desc_CrystalOscillator_C	0			false	
+V	s:Desc_ElectromagneticControlRod_C	0			false	
+V	s:Desc_ModularFrameFused_C	0			false	
+V	s:Desc_MotorLightweight_C	0			false	
+V	s:Desc_QuartzCrystal_C	0			false	
+V	s:Desc_Stator_C	0			false	
+V	s:Desc_Battery_C	0			false	
+V	s:Desc_GoldIngot_C	0			false	
+V	s:Desc_CircuitBoardHighSpeed_C	0			false	
+V	s:Desc_GasTank_C	0			false	
+V	s:Desc_Gunpowder_C	0			false	
+V	s:Desc_ModularFrameLightweight_C	0			false	
+V	s:Desc_PressureConversionCube_C	0			false	
+V	s:Desc_ComputerSuper_C	0			false	
+V	s:Desc_CopperDust_C	0			false	
+V	s:Desc_TimeCrystal_C	0			false	
+V	s:Desc_Diamond_C	0			false	
+V	s:Desc_SAMFluctuator_C	0			false	
+V	s:Desc_SAMIngot_C	0			false	
+V	s:Desc_FicsiteIngot_C	0			false	
+V	s:Desc_FicsiteMesh_C	0			false	
+V	s:Desc_DarkMatter_C	0			false	
+V	s:Desc_QuantumOscillator_C	0			false	
+V	s:Desc_TemporalProcessor_C	0			false	
+V	s:Desc_CompactedCoal_C	0			false	
+V	s:Desc_UraniumCell_C	0			false	
+V	s:Desc_FluidCanister_C	0			false	
+V	s:Desc_PackagedOil_C	0			false	
+V	s:Desc_PackagedOilResidue_C	0			false	
+V	s:Desc_PackagedWater_C	0			false	
+V	s:Desc_GunpowderMK2_C	0			false	
+V	s:Desc_XmasStar_C	0			false	
+V	s:Desc_XmasBallCluster_C	0			false	
+V	s:Desc_XmasBranch_C	0			false	
+V	s:Desc_XmasWreath_C	0			false	
+V	s:Desc_Gift_C	0			false	
+V	s:Desc_Snow_C	0			false	
+V	s:Desc_CandyCane_C	0			false	
+V	s:Desc_XmasBow_C	0			false	
+V	s:Desc_XmasBall1_C	0			false	
+V	s:Desc_XmasBall2_C	0			false	
+V	s:Desc_XmasBall3_C	0			false	
+V	s:Desc_XmasBall4_C	0			false	
+V	s:Desc_SingularityCell_C	0			false	
+V	s:BP_EquipmentDescriptorShockShank_C	0			false	
+V	s:BP_EquipmentDescriptorObjectScanner_C	0			false	
+V	s:Desc_RebarGunProjectile_C	0			false	
+V	s:BP_EquipmentDescriptorRifle_C	0			false	
+V	s:BP_EquipmentDescriptorGasmask_C	0			false	
+V	s:BP_EquipmentDescriptorJetPack_C	0			false	
+V	s:BP_EquipmentDescriptorNobeliskDetonator_C	0			false	
+V	s:BP_EquipmentDescriptorHazmatSuit_C	0			false	
+V	s:BP_ItemDescriptorPortableMiner_C	0			false	
+V	s:Desc_GolfCart_C	0			false	
+V	s:Desc_GolfCartGold_C	0			false	
+V	s:Desc_Chainsaw_C	0			false	
+V	s:BP_EquipmentDescriptorCandyCane_C	0			false	
+V	s:BP_EquipmentDescriptorJumpingStilts_C	0			false	
+V	s:BP_EqDescZipLine_C	0			false	
+V	s:BP_EquipmentDescriptorHoverPack_C	0			false	
+V	s:BP_EquipmentDescriptorStunSpear_C	0			false	
+V	s:Desc_Biofuel_C	0			false	
+V	s:Desc_Wood_C	0			false	
+V	s:Desc_Leaves_C	0			false	
+V	s:Desc_PackagedBiofuel_C	0			false	
+V	s:Desc_GenericBiomass_C	0			false	
+V	s:Desc_PackagedNitricAcid_C	0			false	
+V	s:Desc_PackagedNitrogenGas_C	0			false	
+V	s:Desc_PackagedAlumina_C	0			false	
+V	s:Desc_Fabric_C	0			false	
+V	s:Desc_Mycelia_C	0			false	
+V	s:Desc_PackagedSulfuricAcid_C	0			false	
+V	s:Desc_Medkit_C	0			false	
+V	s:Desc_Parachute_C	0			false	
+V	s:Desc_Fireworks_Projectile_01_C	0			false	
+V	s:Desc_Fireworks_Projectile_03_C	0			false	
+V	s:Desc_Fireworks_Projectile_02_C	0			false	
+V	s:Desc_SnowballProjectile_C	0			false	
+V	s:Desc_Rebar_Explosive_C	0			false	
+V	s:Desc_Rebar_Stunshot_C	0			false	
+V	s:Desc_SpikedRebar_C	0			false	
+V	s:Desc_CartridgeSmartProjectile_C	0			false	
+V	s:Desc_NobeliskExplosive_C	0			false	
+V	s:Desc_NobeliskCluster_C	0			false	
+V	s:Desc_NobeliskGas_C	0			false	
+V	s:Desc_NobeliskNuke_C	0			false	
+V	s:Desc_NobeliskShockwave_C	0			false	
+V	s:Desc_Rebar_Spreadshot_C	0			false	
+V	s:Desc_CartridgeChaos_C	0			false	
+V	s:Desc_CartridgeStandard_C	0			false	
+V	s:Desc_NuclearFuelRod_C	0			false	
+V	s:Desc_PlutoniumFuelRod_C	0			false	
+V	s:Desc_AlienPowerFuel_C	0			false	
+E	balance:Desc_Cable_C	0	0	
+L	115	-37.5
+L	227	67.5
+L	165	27.5
+L	6	30.0
+L	166	100.0
+L	28	-50.0
+L	31	-14.0
+L	111	-20.0
+L	255	-1
+E	balance:Desc_SteelPlate_C	0	0	
+L	33	-4.5
+L	179	45.0
+L	275	-1
+L	180	22.5
+L	25	-18.0
+L	218	-22.5
+L	139	-5.0
+L	12	15.0
+L	15	-30.0
+E	balance:Desc_XmasDataCartridge1_C	0	0	
+E	balance:Desc_CartridgeStandard_C	0	0	
+L	392	-1
+E	balance:Desc_PlutoniumPellet_C	0	0	
+L	34	-10.0
+L	36	30.0
+E	balance:Desc_TemporalProcessor_C	0	0	
+L	326	-1
+L	72	3.0
+L	73	-4.0
+E	balance:BP_EquipmentDescriptorJetPack_C	0	0	
+L	352	-1
+E	level:POWER			
+L	1	4.0
+L	2	4.0
+L	3	4.0
+L	4	4.0
+L	5	4.0
+L	6	4.0
+L	7	4.0
+L	8	4.0
+L	9	4.0
+L	10	15.0
+L	11	4.0
+L	12	4.0
+L	13	4.0
+L	14	16.0
+L	15	15.0
+L	16	4.0
+L	17	30.0
+L	18	30.0
+L	19	15.0
+L	20	30.0
+L	21	30.0
+L	22	30.0
+L	23	30.0
+L	24	30.0
+L	25	15.0
+L	26	15.0
+L	27	15.0
+L	28	15.0
+L	29	4.0
+L	30	4.0
+L	31	55.0
+L	32	75.0
+L	33	55.0
+L	34	15.0
+L	35	15.0
+L	36	750.0
+L	37	75.0
+L	38	4.0
+L	39	1500.0
+L	40	10.0
+L	41	10.0
+L	42	400.0
+L	43	750.0
+L	44	55.0
+L	45	4.0
+L	46	400.0
+L	47	400.0
+L	48	400.0
+L	49	400.0
+L	50	400.0
+L	51	4.0
+L	52	400.0
+L	53	400.0
+L	54	400.0
+L	55	75.0
+L	56	400.0
+L	57	400.0
+L	58	400.0
+L	59	400.0
+L	60	400.0
+L	61	400.0
+L	62	400.0
+L	63	400.0
+L	64	400.0
+L	65	400.0
+L	66	400.0
+L	67	400.0
+L	68	400.0
+L	69	400.0
+L	70	1500.0
+L	71	2000.0
+L	72	2000.0
+L	73	2000.0
+L	74	15.0
+L	75	75.0
+L	76	75.0
+L	77	4.0
+L	78	10.0
+L	79	10.0
+L	80	15.0
+L	81	15.0
+L	82	75.0
+L	83	55.0
+L	84	55.0
+L	85	55.0
+L	86	55.0
+L	87	4.0
+L	88	15.0
+L	89	16.0
+L	90	30.0
+L	91	30.0
+L	92	10.0
+L	93	10.0
+L	94	55.0
+L	95	4.0
+L	96	10.0
+L	97	10.0
+L	98	10.0
+L	99	10.0
+L	100	30.0
+L	101	10.0
+L	102	10.0
+L	103	10.0
+L	104	10.0
+L	105	10.0
+L	106	10.0
+L	107	10.0
+L	108	10.0
+L	109	4.0
+L	110	4.0
+L	111	55.0
+L	112	55.0
+L	113	55.0
+L	114	55.0
+L	115	55.0
+L	116	15.0
+L	117	15.0
+L	118	4.0
+L	119	15.0
+L	120	4.0
+L	121	15.0
+L	122	55.0
+L	123	4.0
+L	124	1500.0
+L	125	2000.0
+L	126	55.0
+L	127	55.0
+L	128	75.0
+L	129	30.0
+L	130	15.0
+L	131	10.0
+L	132	10.0
+L	133	4.0
+L	134	4.0
+L	135	55.0
+L	136	55.0
+L	137	15.0
+L	138	15.0
+L	139	4.0
+L	140	4.0
+L	141	15.0
+L	142	15.0
+L	143	15.0
+L	144	15.0
+L	145	55.0
+L	146	15.0
+L	147	30.0
+L	148	55.0
+L	149	55.0
+L	150	15.0
+L	151	16.0
+L	152	16.0
+L	153	16.0
+L	154	55.0
+L	155	55.0
+L	156	15.0
+L	157	15.0
+L	158	15.0
+L	159	55.0
+L	160	15.0
+L	161	15.0
+L	162	55.0
+L	163	15.0
+L	164	15.0
+L	165	15.0
+L	166	15.0
+L	167	75.0
+L	168	30.0
+L	169	16.0
+L	170	30.0
+L	171	16.0
+L	172	16.0
+L	173	30.0
+L	174	16.0
+L	175	30.0
+L	176	16.0
+L	177	4.0
+L	178	16.0
+L	179	16.0
+L	180	4.0
+L	181	4.0
+L	182	15.0
+L	183	55.0
+L	184	75.0
+L	185	55.0
+L	186	30.0
+L	187	55.0
+L	188	15.0
+L	189	15.0
+L	190	75.0
+L	191	750.0
+L	192	75.0
+L	193	75.0
+L	194	15.0
+L	195	75.0
+L	196	75.0
+L	197	55.0
+L	198	15.0
+L	199	15.0
+L	200	30.0
+L	201	30.0
+L	202	4.0
+L	203	4.0
+L	204	30.0
+L	205	15.0
+L	206	30.0
+L	207	30.0
+L	208	30.0
+L	209	30.0
+L	210	30.0
+L	211	4.0
+L	212	30.0
+L	213	55.0
+L	214	55.0
+L	215	30.0
+L	216	55.0
+L	217	15.0
+L	218	55.0
+L	219	15.0
+L	220	30.0
+L	221	30.0
+L	222	15.0
+L	223	16.0
+L	224	16.0
+L	225	15.0
+L	226	15.0
+L	227	30.0
+L	228	15.0
+L	229	15.0
+L	230	75.0
+L	231	400.0
+L	232	750.0
+L	233	400.0
+L	234	750.0
+L	235	750.0
+L	236	750.0
+L	237	1500.0
+L	238	1500.0
+L	239	20.0
+E	balance:Desc_Stator_C	0	0	
+L	80	-6.0
+L	308	-1
+L	149	-3.75
+L	214	-3.75
+L	183	-15.0
+L	137	8.0
+L	26	-10.0
+L	27	5.0
+L	28	-2.5
+L	158	-8.0
+E	balance:Desc_Silica_C	0	0	
+L	16	37.5
+L	160	-15.0
+L	164	-27.5
+L	37	-25.0
+L	294	-1
+L	135	-15.0
+L	167	270.0
+L	89	-75.0
+L	90	50.0
+L	138	52.5
+L	154	-37.5
+E	balance:Desc_SpaceElevatorPart_5_C	0	0	
+L	114	1.0
+L	130	-1.5
+L	286	-1
+E	balance:Desc_PackagedNitrogenGas_C	0	0	
+L	370	-1
+L	183	-45.0
+L	78	60.0
+L	79	-60.0
+E	balance:Desc_TurboFuel_C	0	0	
+L	97	20.0
+L	99	-20.0
+L	279	-1
+L	232	-40.0
+E	balance:Desc_CopperSheet_C	0	0	
+L	226	-15.0
+L	19	-15.0
+L	164	-27.5
+L	118	10.0
+L	121	-25.0
+L	74	-22.5
+L	204	22.5
+L	269	-1
+L	222	-22.5
+E	balance:Desc_PackagedAlumina_C	0	0	
+L	371	-1
+L	92	120.0
+L	93	-120.0
+E	balance:Desc_TimeCrystal_C	0	0	
+L	72	-15.0
+L	42	6.0
+L	237	-30.0
+L	318	-1
+E	balance:Desc_SpaceElevatorPart_12_C	0	0	
+L	292	-1
+L	73	4.0
+E	balance:Desc_DarkMatter_C	0	0	
+L	324	-1
+L	70	30.0
+L	71	-30.0
+L	231	-80.0
+L	237	60.0
+L	126	-20.0
+L	238	20.0
+L	127	-40.0
+E	balance:Desc_SpikedRebar_C	0	0	
+L	383	-1
+E	balance:Desc_Rotor_C	0	0	
+L	273	-1
+L	194	-7.5
+L	148	-2.0
+L	117	4.0
+L	149	-3.75
+L	213	-2.5
+L	119	-2.0
+L	136	-6.5625
+L	26	-10.0
+L	141	5.0
+L	222	11.25
+E	balance:Desc_Gift_C	0	0	
+L	338	-1
+E	balance:Desc_XmasDataCartridge2_C	0	0	
+E	balance:Desc_Sulfur_C	0	0	
+L	64	-20.0
+L	65	120.0
+L	129	-50.0
+L	66	120.0
+L	197	-45.0
+L	230	-100.0
+L	135	-25.0
+L	184	-22.5
+L	250	1
+L	157	-7.5
+L	63	-120.0
+E	balance:Desc_Berry_C	0	0	
+E	balance:Desc_IronScrew_C	0	0	
+L	112	-240.0
+L	144	-250.0
+L	228	-140.0
+L	117	-100.0
+L	216	-390.0
+L	281	-1
+L	10	-60.0
+L	11	40.0
+L	139	260.0
+L	140	50.0
+L	222	-195.0
+E	balance:Desc_ComputerSuper_C	0	0	
+L	130	-0.75
+L	86	1.875
+L	72	-3.0
+L	185	2.4
+L	316	-1
+L	189	3.0
+E	balance:Desc_AluminumIngot_C	0	0	
+L	192	-150.0
+L	211	30.0
+L	180	-22.5
+L	53	-120.0
+L	181	-7.5
+L	87	-90.0
+L	199	-150.0
+L	263	-1
+L	88	-30.0
+L	89	60.0
+L	77	-60.0
+E	balance:Desc_MotorLightweight_C	0	0	
+L	306	-1
+L	84	1.875
+L	85	-1.0
+L	183	3.75
+L	136	2.8125
+E	balance:Desc_NobeliskNuke_C	0	0	
+L	388	-1
+E	balance:Desc_IronPlateReinforced_C	0	0	
+L	144	15.0
+L	256	-1
+L	116	-3.0
+L	228	-7.5
+L	213	-2.5
+L	229	3.75
+L	150	-2.0
+L	119	-2.0
+L	10	5.0
+L	31	-2.5
+L	143	5.625
+E	balance:BP_EquipmentDescriptorHazmatSuit_C	0	0	
+L	354	-1
+E	balance:Desc_SpaceElevatorPart_6_C	0	0	
+L	81	1.0
+L	73	-4.0
+L	287	-1
+E	balance:Desc_NonFissibleUranium_C	0	0	
+L	193	100.0
+L	36	-100.0
+L	37	50.0
+L	191	-75.0
+E	balance:Desc_XmasBall1_C	0	0	
+L	342	-1
+E	balance:Desc_HogParts_C	0	0	
+E	balance:Desc_PlutoniumFuelRod_C	0	0	
+L	33	0.25
+L	394	-1
+L	188	0.5
+E	balance:Desc_HeavyOilResidue_C	0	0	
+L	195	-50.0
+L	227	-15.0
+L	105	-30.0
+L	201	-37.5
+L	106	20.0
+L	17	-60.0
+L	18	10.0
+L	20	20.0
+L	212	20.0
+L	215	40.0
+L	24	-40.0
+L	184	-30.0
+L	221	-30.0
+E	balance:Desc_AlienDNACapsule_C	0	0	
+E	balance:Desc_Medkit_C	0	0	
+L	375	-1
+E	balance:Desc_SpaceElevatorPart_11_C	0	0	
+L	291	-1
+L	127	1.0
+E	balance:Desc_CircuitBoard_C	0	0	
+L	161	-5.0
+L	114	-5.0
+L	162	-15.0
+L	19	7.5
+L	115	-3.75
+L	163	8.75
+L	164	12.5
+L	296	-1
+L	154	-3.0
+L	187	-15.0
+L	219	5.0
+L	111	-10.0
+E	balance:Desc_Battery_C	0	0	
+L	128	20.0
+L	197	30.0
+L	309	-1
+L	185	-24.0
+E	balance:Desc_AluminumPlateReinforced_C	0	0	
+L	33	-2.5
+L	145	-15.0
+L	196	-10.0
+L	265	-1
+L	74	7.5
+L	75	-12.0
+L	156	10.0
+E	balance:Desc_SnowballProjectile_C	0	0	
+L	380	-1
+E	balance:Desc_OreUranium_C	0	0	
+L	193	-25.0
+L	82	-50.0
+L	67	120.0
+L	135	-25.0
+L	251	1
+E	balance:Desc_SteelIngot_C	0	0	
+L	176	-50.0
+L	224	100.0
+L	178	-15.0
+L	179	-120.0
+L	259	-1
+L	151	10.0
+L	152	60.0
+L	202	-12.0
+L	203	-40.0
+L	12	-60.0
+L	13	-30.0
+L	14	45.0
+E	balance:Desc_AluminumScrap_C	0	0	
+L	211	-60.0
+L	89	-90.0
+L	266	-1
+L	91	360.0
+L	220	300.0
+L	190	300.0
+E	balance:Desc_XmasBranch_C	0	0	
+L	336	-1
+E	balance:Desc_XmasDataCartridge3_C	0	0	
+E	balance:Desc_AluminaSolution_C	0	0	
+L	128	-40.0
+L	90	120.0
+L	186	240.0
+L	91	-240.0
+L	92	-120.0
+L	220	-180.0
+L	93	120.0
+E	balance:Desc_Filter_C	0	0	
+L	261	-1
+L	122	-3.75
+E	balance:Desc_PressureConversionCube_C	0	0	
+L	35	1.0
+L	39	-0.5
+L	183	-1.875
+L	315	-1
+L	188	-0.5
+E	balance:Desc_FicsiteIngot_C	0	0	
+L	322	-1
+L	51	-10.0
+L	52	10.0
+L	53	30.0
+L	54	15.0
+E	balance:Desc_NuclearFuelRod_C	0	0	
+L	83	0.4
+L	148	0.6
+L	393	-1
+E	balance:Desc_PackagedIonizedFuel_C	0	0	
+L	277	-1
+E	balance:Desc_CandyCane_C	0	0	
+L	340	-1
+E	balance:Desc_RocketFuel_C	0	0	
+L	230	150.0
+E	balance:Desc_CrystalShard_C	0	0	
+E	balance:Desc_XmasStar_C	0	0	
+L	334	-1
+E	balance:Desc_AlienProtein_C	0	0	
+E	balance:Desc_SpaceElevatorPart_7_C	0	0	
+L	288	-1
+L	130	0.75
+L	55	-0.5
+E	balance:Desc_HatcherParts_C	0	0	
+E	balance:BP_EquipmentDescriptorCandyCane_C	0	0	
+L	359	-1
+E	balance:Desc_PlutoniumCell_C	0	0	
+L	33	-7.5
+L	34	5.0
+L	188	-10.0
+L	191	10.0
+E	balance:Desc_LiquidTurboFuel_C	0	0	
+L	0	-1.0
+L	97	-20.0
+L	99	20.0
+L	184	45.0
+L	201	30.0
+E	balance:Desc_XmasBall2_C	0	0	
+L	343	-1
+E	balance:Desc_Water_C	0	0	
+L	128	30.0
+L	129	-50.0
+L	193	40.0
+L	195	-100.0
+L	200	-100.0
+L	75	-30.0
+L	204	-22.5
+L	207	-37.5
+L	208	-20.0
+L	209	-10.0
+L	210	-24.0
+L	21	-40.0
+L	23	-20.0
+L	90	-180.0
+L	91	120.0
+L	220	105.0
+L	32	-30.0
+L	100	-45.0
+L	37	15.0
+L	167	-20.0
+L	107	-60.0
+L	108	120.0
+L	239	120.0
+L	55	-10.0
+L	186	-200.0
+L	190	-10.0
+E	balance:Desc_Fuel_C	0	0	
+L	96	40.0
+L	98	-60.0
+L	252	-1
+L	221	60.0
+E	balance:BP_EquipmentDescriptorStunSpear_C	0	0	
+L	363	-1
+E	balance:Desc_ModularFrameHeavy_C	0	0	
+L	112	2.0
+L	192	-3.0
+L	114	-1.0
+L	216	3.75
+L	155	2.8125
+L	76	-1.5
+L	271	-1
+E	balance:Desc_GolfCart_C	0	0	
+L	356	-1
+E	balance:Desc_XmasDataCartridge4_C	0	0	
+E	balance:Desc_PackagedNitricAcid_C	0	0	
+L	369	-1
+L	40	30.0
+L	41	-20.0
+E	balance:Desc_GasTank_C	0	0	
+L	40	-30.0
+L	312	-1
+L	41	20.0
+L	77	60.0
+L	78	-60.0
+L	79	60.0
+E	balance:Desc_GenericBiomass_C	0	0	
+L	368	-1
+L	4	60.0
+L	5	300.0
+L	120	-120.0
+L	110	-37.5
+E	balance:Desc_AlienPowerFuel_C	0	0	
+L	395	-1
+E	balance:BP_EquipmentDescriptorHoverPack_C	0	0	
+L	362	-1
+E	balance:Desc_ModularFrameLightweight_C	0	0	
+L	145	3.75
+L	35	-2.0
+L	84	-3.75
+L	136	-8.4375
+L	314	-1
+L	187	4.5
+L	189	-6.0
+L	94	2.5
+E	balance:Desc_AluminumPlate_C	0	0	
+L	197	-52.5
+L	71	-45.0
+L	88	30.0
+L	264	-1
+L	74	-37.5
+E	balance:Desc_Computer_C	0	0	
+L	161	3.3333333333333335
+L	114	-2.0
+L	162	3.75
+L	86	-7.5
+L	185	-7.2
+L	267	-1
+L	94	-2.5
+L	111	2.5
+E	balance:Desc_PackagedBiofuel_C	0	0	
+L	101	40.0
+L	102	-60.0
+L	367	-1
+E	balance:Desc_IronRod_C	0	0	
+L	2	15.0
+L	116	-12.0
+L	117	-20.0
+L	181	52.5
+L	202	48.0
+L	11	-10.0
+L	254	-1
+E	balance:Desc_FluidCanister_C	0	0	
+L	96	-40.0
+L	97	-20.0
+L	98	60.0
+L	226	60.0
+L	99	20.0
+L	131	-40.0
+L	132	60.0
+L	101	-40.0
+L	102	60.0
+L	103	-30.0
+L	104	60.0
+L	105	-30.0
+L	329	-1
+L	106	20.0
+L	107	-60.0
+L	203	40.0
+L	108	120.0
+L	92	-120.0
+L	93	120.0
+L	95	60.0
+E	balance:Desc_PetroleumCoke_C	0	0	
+L	224	-75.0
+L	24	120.0
+L	184	-22.5
+L	234	-720.0
+L	219	-40.0
+L	299	-1
+L	172	-40.0
+L	220	-60.0
+L	174	-15.0
+E	balance:Desc_SpaceElevatorPart_8_C	0	0	
+L	289	-1
+L	85	1.0
+L	127	-1.0
+E	balance:Desc_NobeliskCluster_C	0	0	
+L	386	-1
+E	balance:Desc_GoldIngot_C	0	0	
+L	146	-7.5
+L	210	12.0
+L	133	-15.0
+L	54	-60.0
+L	310	-1
+L	217	-3.0
+L	123	15.0
+L	29	-12.0
+L	174	22.5
+L	175	36.0
+E	balance:Desc_XmasBall3_C	0	0	
+L	344	-1
+E	balance:Desc_ModularFrameFused_C	0	0	
+L	192	3.0
+L	305	-1
+L	35	-1.0
+L	85	-1.0
+L	76	1.5
+E	balance:BP_EquipmentDescriptorGasmask_C	0	0	
+L	351	-1
+E	balance:Desc_Parachute_C	0	0	
+L	376	-1
+E	balance:Desc_SulfuricAcid_C	0	0	
+L	128	-50.0
+L	129	50.0
+L	193	-25.0
+L	82	-30.0
+L	131	-40.0
+L	132	60.0
+L	37	-15.0
+L	170	-10.0
+L	173	-25.0
+L	190	-50.0
+L	175	-30.0
+E	balance:Desc_GunpowderMK2_C	0	0	
+L	333	-1
+E	balance:Desc_NobeliskGas_C	0	0	
+L	387	-1
+E	balance:Desc_LiquidBiofuel_C	0	0	
+L	100	60.0
+L	101	-40.0
+L	102	60.0
+E	balance:Desc_PolymerResin_C	0	0	
+L	212	130.0
+L	21	-40.0
+L	22	30.0
+L	23	-60.0
+L	215	20.0
+L	298	-1
+E	balance:Desc_Wire_C	0	0	
+L	257	-1
+L	227	-37.5
+L	133	120.0
+L	197	-90.0
+L	6	-60.0
+L	134	22.5
+L	166	-45.0
+L	7	30.0
+L	44	-50.0
+L	141	-30.0
+L	143	-37.5
+L	214	-75.0
+L	185	-60.0
+L	217	90.0
+L	27	-40.0
+E	balance:Desc_SAMFluctuator_C	0	0	
+L	320	-1
+L	44	10.0
+E	balance:Desc_XmasBallCluster_C	0	0	
+L	335	-1
+E	balance:Desc_SpaceElevatorPart_1_C	0	0	
+L	113	-2.0
+L	213	5.0
+L	119	2.0
+L	282	-1
+E	balance:BP_EquipmentDescriptorObjectScanner_C	0	0	
+L	348	-1
+E	balance:Desc_FicsoniumFuelRod_C	0	0	
+L	125	2.5
+E	balance:Desc_Biofuel_C	0	0	
+L	100	-90.0
+L	120	60.0
+L	364	-1
+E	balance:Desc_CoolingSystem_C	0	0	
+L	84	-7.5
+L	196	5.0
+L	85	-3.0
+L	75	6.0
+L	189	-6.0
+L	302	-1
+E	balance:Desc_QuantumOscillator_C	0	0	
+L	325	-1
+L	71	5.0
+L	73	-4.0
+L	127	-2.0
+E	balance:Desc_Snow_C	0	0	
+L	339	-1
+E	balance:Desc_Fireworks_Projectile_01_C	0	0	
+L	377	-1
+E	balance:Desc_SpaceElevatorPart_9_C	0	0	
+L	0	-0.000000005555555555555556
+L	290	-1
+L	39	0.5
+L	126	-1.0
+E	balance:Desc_NuclearWaste_C	0	0	
+L	193	-25.0
+L	36	-25.0
+L	37	-37.5
+E	balance:Desc_PackagedWater_C	0	0	
+L	107	60.0
+L	108	-120.0
+L	332	-1
+L	221	-60.0
+E	balance:BP_EqDescZipLine_C	0	0	
+L	361	-1
+E	balance:Desc_XmasBall4_C	0	0	
+L	345	-1
+E	balance:Desc_PackagedOilResidue_C	0	0	
+L	105	30.0
+L	106	-20.0
+L	331	-1
+E	balance:BP_ItemDescriptorPortableMiner_C	0	0	
+L	355	-1
+L	198	1.0
+E	balance:Desc_Wood_C	0	0	
+L	5	-60.0
+L	109	-15.0
+L	365	-1
+E	balance:Desc_Crystal_C	0	0	
+E	balance:Desc_RawQuartz_C	0	0	
+L	16	-22.5
+L	48	-100.0
+L	50	120.0
+L	246	1
+L	168	-120.0
+L	169	-75.0
+L	58	120.0
+L	138	-22.5
+L	60	-120.0
+L	30	-37.5
+L	207	-67.5
+E	balance:Desc_ElectromagneticControlRod_C	0	0	
+L	80	4.0
+L	304	-1
+L	33	-1.5
+L	81	-1.0
+L	194	-3.75
+L	83	-2.0
+L	148	-2.0
+L	136	-4.6875
+L	185	-2.4
+L	125	-5.0
+L	158	8.0
+E	balance:Desc_CircuitBoardHighSpeed_C	0	0	
+L	80	-4.0
+L	86	-3.75
+L	182	8.0
+L	311	-1
+L	121	5.0
+L	159	-1.875
+E	balance:BP_EquipmentDescriptorRifle_C	0	0	
+L	350	-1
+E	level:MACHINES			
+L	1	1.0
+L	2	1.0
+L	3	1.0
+L	4	1.0
+L	5	1.0
+L	6	1.0
+L	7	1.0
+L	8	1.0
+L	9	1.0
+L	10	1.0
+L	11	1.0
+L	12	1.0
+L	13	1.0
+L	14	1.0
+L	15	1.0
+L	16	1.0
+L	17	1.0
+L	18	1.0
+L	19	1.0
+L	20	1.0
+L	21	1.0
+L	22	1.0
+L	23	1.0
+L	24	1.0
+L	25	1.0
+L	26	1.0
+L	27	1.0
+L	28	1.0
+L	29	1.0
+L	30	1.0
+L	31	1.0
+L	32	1.0
+L	33	1.0
+L	34	1.0
+L	35	1.0
+L	36	1.0
+L	37	1.0
+L	38	1.0
+L	39	1.0
+L	40	1.0
+L	41	1.0
+L	42	1.0
+L	43	1.0
+L	44	1.0
+L	45	1.0
+L	46	1.0
+L	47	1.0
+L	48	1.0
+L	49	1.0
+L	50	1.0
+L	51	1.0
+L	52	1.0
+L	53	1.0
+L	54	1.0
+L	55	1.0
+L	56	1.0
+L	57	1.0
+L	58	1.0
+L	59	1.0
+L	60	1.0
+L	61	1.0
+L	62	1.0
+L	63	1.0
+L	64	1.0
+L	65	1.0
+L	66	1.0
+L	67	1.0
+L	68	1.0
+L	69	1.0
+L	70	1.0
+L	71	1.0
+L	72	1.0
+L	73	1.0
+L	74	1.0
+L	75	1.0
+L	76	1.0
+L	77	1.0
+L	78	1.0
+L	79	1.0
+L	80	1.0
+L	81	1.0
+L	82	1.0
+L	83	1.0
+L	84	1.0
+L	85	1.0
+L	86	1.0
+L	87	1.0
+L	88	1.0
+L	89	1.0
+L	90	1.0
+L	91	1.0
+L	92	1.0
+L	93	1.0
+L	94	1.0
+L	95	1.0
+L	96	1.0
+L	97	1.0
+L	98	1.0
+L	99	1.0
+L	100	1.0
+L	101	1.0
+L	102	1.0
+L	103	1.0
+L	104	1.0
+L	105	1.0
+L	106	1.0
+L	107	1.0
+L	108	1.0
+L	109	1.0
+L	110	1.0
+L	111	1.0
+L	112	1.0
+L	113	1.0
+L	114	1.0
+L	115	1.0
+L	116	1.0
+L	117	1.0
+L	118	1.0
+L	119	1.0
+L	120	1.0
+L	121	1.0
+L	122	1.0
+L	123	1.0
+L	124	1.0
+L	125	1.0
+L	126	1.0
+L	127	1.0
+L	128	1.0
+L	129	1.0
+L	130	1.0
+L	131	1.0
+L	132	1.0
+L	133	1.0
+L	134	1.0
+L	135	1.0
+L	136	1.0
+L	137	1.0
+L	138	1.0
+L	139	1.0
+L	140	1.0
+L	141	1.0
+L	142	1.0
+L	143	1.0
+L	144	1.0
+L	145	1.0
+L	146	1.0
+L	147	1.0
+L	148	1.0
+L	149	1.0
+L	150	1.0
+L	151	1.0
+L	152	1.0
+L	153	1.0
+L	154	1.0
+L	155	1.0
+L	156	1.0
+L	157	1.0
+L	158	1.0
+L	159	1.0
+L	160	1.0
+L	161	1.0
+L	162	1.0
+L	163	1.0
+L	164	1.0
+L	165	1.0
+L	166	1.0
+L	167	1.0
+L	168	1.0
+L	169	1.0
+L	170	1.0
+L	171	1.0
+L	172	1.0
+L	173	1.0
+L	174	1.0
+L	175	1.0
+L	176	1.0
+L	177	1.0
+L	178	1.0
+L	179	1.0
+L	180	1.0
+L	181	1.0
+L	182	1.0
+L	183	1.0
+L	184	1.0
+L	185	1.0
+L	186	1.0
+L	187	1.0
+L	188	1.0
+L	189	1.0
+L	190	1.0
+L	191	1.0
+L	192	1.0
+L	193	1.0
+L	194	1.0
+L	195	1.0
+L	196	1.0
+L	197	1.0
+L	198	1.0
+L	199	1.0
+L	200	1.0
+L	201	1.0
+L	202	1.0
+L	203	1.0
+L	204	1.0
+L	205	1.0
+L	206	1.0
+L	207	1.0
+L	208	1.0
+L	209	1.0
+L	210	1.0
+L	211	1.0
+L	212	1.0
+L	213	1.0
+L	214	1.0
+L	215	1.0
+L	216	1.0
+L	217	1.0
+L	218	1.0
+L	219	1.0
+L	220	1.0
+L	221	1.0
+L	222	1.0
+L	223	1.0
+L	224	1.0
+L	225	1.0
+L	226	1.0
+L	227	1.0
+L	228	1.0
+L	229	1.0
+L	230	1.0
+L	231	1.0
+L	232	1.0
+L	233	1.0
+L	234	1.0
+L	235	1.0
+L	236	1.0
+L	237	1.0
+L	238	1.0
+L	239	1.0
+E	balance:Desc_CartridgeSmartProjectile_C	0	0	
+L	384	-1
+E	balance:Desc_SpaceElevatorPart_2_C	0	0	
+L	81	-2.5
+L	218	7.5
+L	283	-1
+L	15	5.0
+E	balance:Desc_NitrogenGas_C	0	0	
+L	32	-120.0
+L	241	1
+L	196	-60.0
+L	230	-75.0
+L	57	120.0
+L	75	-150.0
+L	76	-37.5
+L	61	120.0
+L	78	-240.0
+L	79	240.0
+E	balance:Desc_Crystal_mk2_C	0	0	
+E	balance:Desc_Shroom_C	0	0	
+E	balance:Desc_IronPlate_C	0	0	
+L	32	-10.0
+L	144	-90.0
+L	1	20.0
+L	225	75.0
+L	178	45.0
+L	226	-30.0
+L	229	-11.25
+L	198	-4.0
+L	10	-30.0
+L	253	-1
+L	126	-100.0
+L	143	-18.75
+E	balance:BP_EquipmentDescriptorShockShank_C	0	0	
+L	347	-1
+E	balance:Desc_Nut_C	0	0	
+E	balance:Desc_HazmatFilter_C	0	0	
+L	260	-1
+L	122	3.75
+E	balance:Desc_SAM_C	0	0	
+L	247	1
+L	45	-120.0
+E	balance:Desc_RebarGunProjectile_C	0	0	
+L	349	-1
+E	balance:Desc_Rebar_Spreadshot_C	0	0	
+L	390	-1
+E	balance:Desc_IonizedFuel_C	0	0	
+L	231	200.0
+E	balance:Desc_NobeliskShockwave_C	0	0	
+L	389	-1
+E	balance:Desc_CopperIngot_C	0	0	
+L	38	-300.0
+L	7	-15.0
+L	199	-75.0
+L	8	30.0
+L	172	60.0
+L	204	-22.5
+L	268	-1
+L	173	110.0
+L	209	37.5
+L	146	-37.5
+L	118	-20.0
+L	88	-10.0
+L	217	-12.0
+L	223	100.0
+E	balance:Desc_LiquidFuel_C	0	0	
+L	96	-40.0
+L	192	-30.0
+L	17	40.0
+L	98	60.0
+L	147	-30.0
+L	195	100.0
+L	22	40.0
+L	230	-100.0
+L	184	-15.0
+L	206	-30.0
+E	balance:Desc_Fireworks_Projectile_02_C	0	0	
+L	379	-1
+E	balance:Desc_Stone_C	0	0	
+L	64	120.0
+L	160	-60.0
+L	49	-240.0
+L	245	1
+L	167	-50.0
+L	200	-120.0
+L	9	-45.0
+L	138	-37.5
+L	171	-40.0
+L	236	-480.0
+L	205	-100.0
+L	47	-360.0
+E	balance:Desc_AluminumCasing_C	0	0	
+L	128	-20.0
+L	262	-1
+L	87	60.0
+L	199	112.5
+L	122	-3.75
+L	187	-90.0
+L	76	-75.0
+L	156	-30.0
+L	94	-40.0
+L	191	-10.0
+E	balance:Desc_SteelPipe_C	0	0	
+L	198	-4.0
+L	137	-16.0
+L	44	-30.0
+L	13	20.0
+L	141	-10.0
+L	142	-24.0
+L	112	-40.0
+L	176	50.0
+L	177	25.0
+L	274	-1
+L	150	-10.0
+L	27	-15.0
+L	155	-33.75
+E	balance:Desc_Cement_C	0	0	
+L	160	50.0
+L	34	-20.0
+L	200	80.0
+L	9	15.0
+L	205	90.0
+L	142	-20.0
+L	176	-30.0
+L	82	-15.0
+L	179	-80.0
+L	280	-1
+L	25	-36.0
+L	155	-20.625
+L	126	-200.0
+E	balance:Desc_FicsiteMesh_C	0	0	
+L	51	30.0
+L	323	-1
+L	55	-40.0
+L	72	-45.0
+L	125	-100.0
+E	balance:Desc_Mycelia_C	0	0	
+L	373	-1
+E	balance:Desc_Coal_C	0	0	
+L	65	-200.0
+L	230	-50.0
+L	232	-600.0
+L	169	-36.0
+L	233	-120.0
+L	43	-600.0
+L	236	-240.0
+L	109	150.0
+L	14	-45.0
+L	46	120.0
+L	110	45.0
+L	47	120.0
+L	50	-240.0
+L	243	1
+L	152	-40.0
+L	91	-120.0
+L	190	-100.0
+E	level:SURPLUS_PENALTY			
+E	balance:Desc_PackagedOil_C	0	0	
+L	103	30.0
+L	104	-60.0
+L	330	-1
+E	balance:Desc_OreBauxite_C	0	0	
+L	67	-480.0
+L	56	120.0
+L	248	1
+L	57	-100.0
+L	58	-100.0
+L	90	-120.0
+L	186	-200.0
+L	62	120.0
+L	190	-150.0
+E	balance:Desc_Crystal_mk3_C	0	0	
+E	balance:Desc_CompactedCoal_C	0	0	
+L	230	25.0
+L	151	-2.5
+L	231	40.0
+L	327	-1
+L	201	-30.0
+L	157	-15.0
+E	balance:Desc_Chainsaw_C	0	0	
+L	358	-1
+E	balance:Desc_PackagedSulfuricAcid_C	0	0	
+L	131	40.0
+L	132	-60.0
+L	374	-1
+E	balance:Desc_SpaceElevatorPart_3_C	0	0	
+L	114	-5.0
+L	214	7.5
+L	28	2.5
+L	284	-1
+E	balance:Desc_WAT2_C	0	0	
+E	balance:Desc_Diamond_C	0	0	
+L	70	-30.0
+L	232	60.0
+L	233	15.0
+L	42	-12.0
+L	234	30.0
+L	43	30.0
+L	235	40.0
+L	236	20.0
+L	319	-1
+E	balance:Desc_OreCopper_C	0	0	
+L	48	120.0
+L	209	-15.0
+L	244	1
+L	8	-30.0
+L	56	-180.0
+L	153	-10.0
+L	59	-150.0
+L	172	-25.0
+L	173	-45.0
+L	63	120.0
+L	223	-50.0
+E	balance:Desc_SingularityCell_C	0	0	
+L	346	-1
+L	124	-10.0
+L	126	10.0
+L	127	-5.0
+E	balance:Desc_PackagedRocketFuel_C	0	0	
+L	278	-1
+L	231	-240.0
+E	balance:Desc_Rubber_C	0	0	
+L	162	-22.5
+L	165	-5.0
+L	229	-3.75
+L	166	-30.0
+L	297	-1
+L	75	-12.0
+L	205	-20.0
+L	206	60.0
+L	113	-15.0
+L	147	-30.0
+L	20	20.0
+L	84	-45.0
+L	21	20.0
+L	216	-75.0
+L	218	-30.0
+L	187	-45.0
+L	219	-20.0
+L	156	-30.0
+L	159	-13.125
+E	balance:Desc_CopperDust_C	0	0	
+L	38	50.0
+L	39	-100.0
+L	317	-1
+E	balance:Desc_XmasWreath_C	0	0	
+L	337	-1
+E	balance:Desc_Fireworks_Projectile_03_C	0	0	
+L	378	-1
+E	level:WEIGHTED_RESOURCES			
+L	240	79.36507936507937
+L	241	83.33333333333333
+L	242	10.857763300760043
+L	243	23.64066193853428
+L	244	27.100271002710027
+L	245	14.43001443001443
+L	246	74.07407407407408
+L	247	98.03921568627452
+L	248	81.30081300813008
+L	249	66.66666666666667
+L	250	92.5925925925926
+L	251	476.1904761904762
+E	balance:Desc_Rebar_Explosive_C	0	0	
+L	381	-1
+E	balance:Desc_QuantumEnergy_C	0	0	
+L	69	200.0
+L	71	-125.0
+L	72	-75.0
+L	73	-100.0
+L	125	-50.0
+E	balance:Desc_DissolvedSilica_C	0	0	
+L	167	-120.0
+L	168	60.0
+E	balance:BP_EquipmentDescriptorJumpingStilts_C	0	0	
+L	360	-1
+E	balance:Desc_ModularFrame_C	0	0	
+L	112	-10.0
+L	116	2.0
+L	228	5.0
+L	150	3.0
+L	216	-18.75
+L	218	-3.75
+L	155	-7.5
+L	270	-1
+L	15	-2.5
+E	balance:Desc_SpaceElevatorPart_10_C	0	0	
+L	293	-1
+L	55	2.0
+E	balance:Desc_CrystalOscillator_C	0	0	
+L	161	-1.6666666666666667
+L	148	-0.6
+L	149	-1.25
+L	71	-5.0
+L	187	-1.5
+L	94	-1.25
+L	31	1.0
+L	159	1.875
+L	303	-1
+E	balance:Desc_Rebar_Stunshot_C	0	0	
+L	382	-1
+E	balance:Desc_PlutoniumWaste_C	0	0	
+L	124	-10.0
+E	balance:Desc_Ficsonium_C	0	0	
+L	124	10.0
+L	125	-5.0
+E	balance:Desc_SAMIngot_C	0	0	
+L	64	-10.0
+L	65	-10.0
+L	321	-1
+L	66	-10.0
+L	67	-10.0
+L	68	-50.0
+L	44	-60.0
+L	45	30.0
+L	46	-10.0
+L	47	-10.0
+L	48	-10.0
+L	49	-10.0
+L	50	-10.0
+L	52	-40.0
+L	53	-60.0
+L	54	-45.0
+L	56	-10.0
+L	57	-10.0
+L	58	-10.0
+L	59	-10.0
+L	60	-10.0
+L	61	-10.0
+L	62	-10.0
+L	63	-10.0
+E	balance:Desc_Plastic_C	0	0	
+L	225	-7.5
+L	163	-12.5
+L	197	-60.0
+L	295	-1
+L	206	-30.0
+L	111	-40.0
+L	18	20.0
+L	19	-30.0
+L	147	60.0
+L	213	-7.5
+L	86	-52.5
+L	182	-28.0
+L	23	20.0
+L	95	-30.0
+E	balance:Desc_Leaves_C	0	0	
+L	4	-120.0
+L	366	-1
+E	balance:Desc_OreGold_C	0	0	
+L	210	-24.0
+L	249	1
+L	59	120.0
+L	123	-45.0
+L	60	120.0
+L	61	-120.0
+L	62	-150.0
+L	174	-45.0
+L	175	-54.0
+E	balance:Desc_CartridgeChaos_C	0	0	
+L	391	-1
+E	balance:Desc_NitricAcid_C	0	0	
+L	32	30.0
+L	192	-24.0
+L	193	-15.0
+L	37	-15.0
+L	40	-30.0
+L	168	-10.0
+L	41	20.0
+E	balance:Desc_OreIron_C	0	0	
+L	224	-75.0
+L	66	-300.0
+L	3	-30.0
+L	170	-50.0
+L	171	-25.0
+L	14	-45.0
+L	46	-180.0
+L	208	-35.0
+L	49	120.0
+L	242	1
+L	151	-5.0
+L	153	-40.0
+L	223	-50.0
+E	balance:Desc_StingerParts_C	0	0	
+E	balance:Desc_HighSpeedWire_C	0	0	
+L	162	-52.5
+L	163	-37.5
+L	165	-7.5
+L	135	-75.0
+L	137	-60.0
+L	300	-1
+L	146	90.0
+L	115	-210.0
+L	182	-120.0
+L	121	-100.0
+L	122	-30.0
+L	154	-90.0
+L	29	60.0
+E	balance:Desc_WAT1_C	0	0	
+E	balance:Desc_GolfCartGold_C	0	0	
+L	357	-1
+E	balance:Desc_QuartzCrystal_C	0	0	
+L	145	-45.0
+L	307	-1
+L	168	75.0
+L	169	54.0
+L	233	-45.0
+L	30	22.5
+L	31	-18.0
+L	159	-18.75
+L	207	52.5
+E	balance:Desc_SpitterParts_C	0	0	
+E	balance:Desc_DarkEnergy_C	0	0	
+L	68	100.0
+L	70	-150.0
+L	71	125.0
+L	72	75.0
+L	73	100.0
+L	124	-200.0
+L	125	50.0
+L	237	-150.0
+L	238	-200.0
+E	balance:Desc_IronIngot_C	0	0	
+L	1	-30.0
+L	225	-37.5
+L	2	-15.0
+L	258	-1
+L	3	30.0
+L	134	-12.5
+L	170	100.0
+L	171	50.0
+L	140	-12.5
+L	208	65.0
+L	177	-100.0
+L	178	-15.0
+L	52	-240.0
+L	152	-40.0
+L	153	75.0
+E	balance:Desc_UraniumCell_C	0	0	
+L	82	25.0
+L	83	-20.0
+L	148	-20.0
+L	135	20.0
+L	328	-1
+E	balance:Desc_HighSpeedConnector_C	0	0	
+L	145	-7.5
+L	115	3.75
+L	86	-5.625
+L	214	-1.875
+L	154	3.0
+L	301	-1
+L	158	-4.0
+E	balance:Desc_Fabric_C	0	0	
+L	372	-1
+E	balance:Desc_SpaceElevatorPart_4_C	0	0	
+L	113	1.0
+L	85	-2.5
+L	285	-1
+E	balance:Desc_NobeliskExplosive_C	0	0	
+L	385	-1
+E	balance:Desc_SteelPlateReinforced_C	0	0	
+L	112	-10.0
+L	83	-1.2
+L	276	-1
+L	216	-11.25
+L	25	6.0
+L	155	-9.375
+L	142	4.0
+E	balance:Desc_Gunpowder_C	0	0	
+L	313	-1
+L	157	45.0
+E	balance:BP_EquipmentDescriptorNobeliskDetonator_C	0	0	
+L	353	-1
+E	balance:Desc_LiquidOil_C	0	0	
+L	240	1
+L	18	-30.0
+L	20	-30.0
+L	212	-60.0
+L	22	-60.0
+L	103	-30.0
+L	215	-30.0
+L	104	60.0
+L	235	-200.0
+E	balance:Desc_XmasBow_C	0	0	
+L	341	-1
+E	balance:Desc_Motor_C	0	0	
+L	272	-1
+L	113	-2.0
+L	194	7.5
+L	84	-7.5
+L	196	-2.5
+L	149	7.5
+L	183	-7.5
+L	136	-6.5625
+L	26	5.0

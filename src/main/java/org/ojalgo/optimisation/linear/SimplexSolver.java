@@ -1891,7 +1891,9 @@ abstract class SimplexSolver extends LinearSolver {
     }
 
     /**
-     * If the iterations cycle, see {@link #isCycling()}, the state is set to FAILED.
+     * If the iterations cycle, see {@link #isCycling()}, the state is set to FAILED. Before the state is set
+     * to UNBOUNDED the basis is refactorised, if it has been updated since it was last factorised, and the
+     * iteration redone.
      */
     final void doPrimalIterations(final IterDescr iteration, final boolean resetEdgeWeights) {
 
@@ -1945,6 +1947,11 @@ abstract class SimplexSolver extends LinearSolver {
                     }
 
                 } else if (!myPivotLimited) {
+
+                    if (mySimplex.refactorise()) {
+                        // Redo the iteration with the refactorised basis, and the reduced costs recomputed
+                        continue;
+                    }
 
                     state = State.UNBOUNDED;
                 }

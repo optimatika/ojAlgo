@@ -174,4 +174,15 @@ public class LinearUserFiles extends OptimisationLinearTests implements ModelFil
         TestUtils.assertEquals(6454624.0, result.getValue(), ACCURACY);
     }
 
+    /**
+     * https://github.com/tatasss/satisfactory-copilot/issues/58
+     * <p>
+     * Maximise lambda, the only objective variable, bounded to [0, 9e7]. The optimum is limited by the crude
+     * oil cap (e:Desc_LiquidOil_C <= 12600).
+     */
+    @Test
+    public void testTurbofuelLambda() {
+        LinearUserFiles.doTest("turbofuel-lambda.ebm", null, "16800");
+    }
+
 }

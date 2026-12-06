@@ -986,6 +986,34 @@ public class LinearProblems extends OptimisationLinearTests {
     }
 
     /**
+     * https://github.com/tatasss/satisfactory-copilot/issues/58
+     * <p>
+     * The model in usersupplied/turbofuel-lambda.ebm as the reporter solved it, with the presolvers cleared.
+     * Maximise lambda, bounded to [0, 9e7] – the optimum is 16800. With the sparse (revised) store the result
+     * was UNBOUNDED, with an invalid solution.
+     * <p>
+     * The feasible set is unbounded: the recipes that package and unpackage nitric acid form a cycle with no
+     * net effect on any balance, and no effect on the objective. In the primal iterations the reduced cost of
+     * that cycle, updated incrementally since the basis was last factorised, had drifted to -3.3e-7 (0 when
+     * recomputed), so the cycle looked like an improving ray. See also {@link ZeroCostRayTest}.
+     */
+    @Test
+    public void testSatisfactoryCopilot58() {
+
+        Optimisation.Environment environment = Optimisation.newEnvironment();
+        environment.clearPresolvers();
+
+        ExpressionsBasedModel model = ModelFileTest.makeModel(environment, "usersupplied", "turbofuel-lambda.ebm", false);
+        model.options.sparse = Boolean.TRUE;
+
+        Result result = model.maximise();
+
+        TestUtils.assertEquals(State.OPTIMAL, result.getState());
+        TestUtils.assertEquals(16800.0, result.getValue(), ACCURACY);
+        TestUtils.assertTrue(model.validate(result));
+    }
+
+    /**
      * A small, badly scaled LP from randomised tests. The optimum is 5.090314612529642 (exact, from rational
      * arithmetic), at x = (10000, 565591.18, -2), but the dual simplex reported UNBOUNDED.
      * <p>

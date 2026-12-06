@@ -24,6 +24,7 @@ package org.ojalgo.optimisation;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.util.function.BiFunction;
 
 import org.ojalgo.TestUtils;
 import org.ojalgo.netio.BasicLogger;
@@ -111,7 +112,20 @@ public interface ModelFileTest {
         }
     }
 
+    /**
+     * Same as {@link #makeModel(String, String, boolean)} but the model belongs to the given environment (its
+     * presolvers, integrations and factories are used).
+     */
+    static ExpressionsBasedModel makeModel(final Optimisation.Environment environment, final String dataset, final String name, final boolean relax) {
+        return ModelFileTest.makeModel(dataset, name, relax, environment::parse);
+    }
+
     static ExpressionsBasedModel makeModel(final String dataset, final String name, final boolean relax) {
+        return ModelFileTest.makeModel(dataset, name, relax, ExpressionsBasedModel::parse);
+    }
+
+    private static ExpressionsBasedModel makeModel(final String dataset, final String name, final boolean relax,
+            final BiFunction<InputStream, ExpressionsBasedModel.FileFormat, ExpressionsBasedModel> parser) {
 
         ExpressionsBasedModel.FileFormat format = ExpressionsBasedModel.FileFormat.detect(name);
 
@@ -124,7 +138,7 @@ public interface ModelFileTest {
 
         try (InputStream input = found) {
 
-            ExpressionsBasedModel model = ExpressionsBasedModel.parse(input, format);
+            ExpressionsBasedModel model = parser.apply(input, format);
 
             if (relax) {
                 model.relax(true);
