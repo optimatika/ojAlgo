@@ -22,6 +22,7 @@
 package org.ojalgo.optimisation;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -250,7 +251,8 @@ public abstract class IntermediateSolver implements Optimisation.Solver {
     /**
      * Re-apply the bounds set via {@link #update(int, double, double)} to a freshly generated solver. Bounds
      * of variables that are not present in the solver (eliminated by presolve) cannot be applied and are
-     * dropped.
+     * dropped. While generating it the model is flagged with
+     * {@link ExpressionsBasedModel.IntegrationProperty#SOLVER_ONLY_BOUNDS}, so that the solver accepts them.
      */
     private void applySolverOnlyBounds() {
 
@@ -267,6 +269,24 @@ public abstract class IntermediateSolver implements Optimisation.Solver {
                 updatableSolver.updateRange(indexInSolver, bounds[0], bounds[1]);
             }
         }
+    }
+
+    /**
+     * The constraints have been added to the model. If the solver is solved, and can add them as well (see
+     * {@link UpdatableSolver#addConstraints(Collection)}), it is updated in place, and the next solve
+     * continues from where the last one ended. Otherwise nothing is changed, and the caller should
+     * {@link #reset()}.
+     *
+     * @return true if the solver was updated in place
+     */
+    protected boolean addConstraints(final Collection<Expression> constraints) {
+
+        if (this.isSolved() && mySolver instanceof UpdatableSolver updatable && updatable.addConstraints(constraints)) {
+            myResult = null;
+            return true;
+        }
+
+        return false;
     }
 
     protected Optimisation.Solver generateSolver(final ExpressionsBasedModel model) {
@@ -298,7 +318,12 @@ public abstract class IntermediateSolver implements Optimisation.Solver {
 
     protected final Optimisation.Solver getSolver() {
         if (mySolver == null) {
-            mySolver = this.generateSolver(myModel);
+            myModel.setIntegrationSwitch(ExpressionsBasedModel.IntegrationProperty.SOLVER_ONLY_BOUNDS, !mySolverOnlyBounds.isEmpty());
+            try {
+                mySolver = this.generateSolver(myModel);
+            } finally {
+                myModel.setIntegrationSwitch(ExpressionsBasedModel.IntegrationProperty.SOLVER_ONLY_BOUNDS, false);
+            }
             this.applySolverOnlyBounds();
         }
         return mySolver;

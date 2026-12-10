@@ -446,6 +446,15 @@ public class CuteMarosMeszarosCase extends OptimisationConvexTests implements Mo
         CuteMarosMeszarosCase.doTest("MOSARQP2.SIF");
     }
 
+    /**
+     * All 10000 constraints are active at the optimum, and the constraint matrix is singular. ADMM gets
+     * close, but doesn't converge to the required accuracy. The solution is found by polishing.
+     */
+    @Test
+    public void testPOWELL20() {
+        CuteMarosMeszarosCase.doTest("POWELL20.SIF");
+    }
+
     @Test
     public void testPRIMAL1() {
         CuteMarosMeszarosCase.doTest("PRIMAL1.SIF", ACCURACY.withScale(6));

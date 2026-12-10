@@ -44,8 +44,8 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
     /**
      * A constraint found to be linearly dependent on the active constraints is only skipped, in the ratio
      * test, if its slack change is not larger than this factor times the constraint row norm times the step
-     * norm. Also, the numerical noise (in the step) is only used to filter the ratio test if it is not larger
-     * than this factor times the step norm.
+     * norm. Also, the numerical noise (in the step), used to filter the ratio test, is capped at this factor
+     * times the step norm, see {@link #noiseCap(Access1D)}.
      */
     private static final double DEPENDENT = 1E-6;
     private static final NumberContext FEASIBILITY = NumberContext.of(12, 8);
@@ -55,15 +55,15 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
      */
     private static final int ITERATIONS_FACTOR = 10;
     /**
-     * How many times larger than the numerical noise a slack change has to be, to be considered moving
-     * towards the constraint boundary.
-     */
-    private static final double NOISE_FACTOR = TEN;
-    /**
      * A multiplier is considered zero, when looking for a constraint to exclude, if it is zero in this
      * context after division by {@link #myLagrangeScale}.
      */
     private static final NumberContext LAGRANGE = NumberContext.of(12, 6).withMode(RoundingMode.HALF_DOWN);
+    /**
+     * How many times larger than the numerical noise a slack change has to be, to be considered moving
+     * towards the constraint boundary.
+     */
+    private static final double NOISE_FACTOR = TEN;
     private static final NumberContext SLACK = NumberContext.of(6, 10).withMode(RoundingMode.HALF_DOWN);
     private static final NumberContext SOLUTION = NumberContext.of(6).withMode(RoundingMode.HALF_DOWN);
 
@@ -85,17 +85,27 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
         return Math.max(Math.sqrt(row.dot(row)), MACHINE_EPSILON);
     }
 
+    /**
+     * The cap on the numerical noise in a step, see {@link #estimateNoise(Access1D)}: {@link #DEPENDENT}
+     * times the step norm. The ratio test filters noise up to this cap; {@link IterativeASS} refines its
+     * solution when the noise exceeds it.
+     */
+    static double noiseCap(final Access1D<Double> step) {
+        return DEPENDENT * Math.sqrt(step.dot(step));
+    }
+
     private final IndexSelector myActivator;
-    private final int myIterationsLimit;
+    private int myConstraintToInclude = -1;
     /**
      * Inequality constraints found to be linearly dependent on the active constraints (the KKT system became
-     * unsolvable when they were included). Valid until the active set shrinks or the solution moves.
+     * unsolvable when they were included). Valid until the active set shrinks – a step that includes another
+     * constraint only adds to the span of the active constraints, so they stay dependent.
      */
     private final BitSet myDependent;
-    private int myConstraintToInclude = -1;
     private transient int[] myExcluded = null;
     private transient int[] myIncluded = null;
     private MatrixStore<Double> myInvQC;
+    private final int myIterationsLimit;
     private final R064Store myIterationX;
     /**
      * The largest (absolute) element of [Q] and [C], if less than 1, otherwise 1. The multipliers scale with
@@ -106,6 +116,14 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
     private transient double[] myRowNormsAI = null;
     private boolean myShrinkSwitch = true;
     private final R064Store mySlackI;
+    /**
+     * The last iteration's step, to the minimum with the current working set, was not negligible, but was not
+     * taken (step length 0) and no constraint was included instead. Then the current solution is not that
+     * minimum, and the multipliers (of that minimum) do not prove the current solution optimal. A step that
+     * is negligible compared to the largest solution element doesn't count – then the current solution is
+     * that minimum, to within the accuracy of the solution.
+     */
+    private boolean myStepNotTaken = false;
 
     ActiveSetSolver(final ConvexData<Double> convexData, final Optimisation.Options optimisationOptions) {
 
@@ -122,26 +140,6 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
         myIterationX = MATRIX_FACTORY.make(nbVars, 1L);
 
         mySlackI = MATRIX_FACTORY.make(nbInes, 1L);
-    }
-
-    /**
-     * The step should not change the slack of any of the active constraints (equalities and included
-     * inequalities). How much it does anyway is a measure of the numerical noise in the step – the largest
-     * change in the distance to an active constraint.
-     */
-    private double estimateNoise(final Access1D<Double> step) {
-
-        double noise = ZERO;
-
-        for (int i = 0, limit = this.countEqualityConstraints(); i < limit; i++) {
-            noise = Math.max(noise, Math.abs(this.getMatrixAE(i).dot(step)) / this.getRowNormAE(i));
-        }
-
-        for (int i : this.getIncluded()) {
-            noise = Math.max(noise, Math.abs(this.getMatrixAI(i).dot(step)) / this.getRowNormAI(i));
-        }
-
-        return noise;
     }
 
     /**
@@ -168,7 +166,6 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
         this.setConstraintToInclude(-1);
 
         double stepNorm = Math.sqrt(step.dot(step));
-        double solutionNorm = this.getSolutionX().aggregateAll(Aggregator.LARGEST).doubleValue();
 
         int nbIneqs = this.countInequalityConstraints();
         int testThisLast = Math.min(this.getLastIncluded(), this.getLastExcluded());
@@ -191,8 +188,8 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
             }
 
             double currentSlack = slack.doubleValue(i);
-            double constraintSize = Math.max(Math.abs(this.getMatrixBI(i)), this.getRowNormAI(i) * solutionNorm);
-            boolean atBoundary = SLACK.isSmall(slackChange, currentSlack) && SLACK.isSmall(constraintSize, currentSlack);
+            boolean atBoundary = SLACK.isSmall(slackChange, currentSlack)
+                    && SLACK.isSmall(Math.max(Math.abs(this.getMatrixBI(i)), this.getRowSizeAI(i)), currentSlack);
             // If the current slack is negative something has already gone wrong.
             // Taking the max value is to handle small negative values due to rounding errors
             double fraction = atBoundary ? ZERO : Math.max(currentSlack, ZERO) / slackChange;
@@ -230,6 +227,22 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
             }
         }
         return myRowNormsAI[row];
+    }
+
+    /**
+     * The size of the terms of an inequality constraint row at the current solution: the sum of
+     * |[AI]<sub>ij</sub>[x]<sub>j</sub>|. A slack is compared to this, not to the row norm times the largest
+     * solution element. When the solution elements differ by many orders of magnitude that would make a slack
+     * look zero, at the boundary, when it is not – also for a constraint violated by much more than its own
+     * terms' rounding errors.
+     */
+    private double getRowSizeAI(final int row) {
+        PhysicalStore<Double> mtrxX = this.getSolutionX();
+        double size = ZERO;
+        for (SparseArray.NonzeroView<Double> nz : this.getMatrixAI(row).nonzeros()) {
+            size += Math.abs(nz.doubleValue() * mtrxX.doubleValue(nz.index()));
+        }
+        return size;
     }
 
     private void handleIterationSolution(final R064Store iterX, final int[] excluded) {
@@ -287,11 +300,7 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
                     this.log("Looking for the largest possible step length (smallest positive scalar) among these: {}).", steps.toRawCopy1D());
                 }
 
-                double noise = this.estimateNoise(iterX);
-                if (noise > DEPENDENT * Math.sqrt(iterX.dot(iterX))) {
-                    // Too noisy to tell noise from actual change
-                    noise = ZERO;
-                }
+                double noise = Math.min(this.estimateNoise(iterX), ActiveSetSolver.noiseCap(iterX));
 
                 stepLength = this.findStepLength(iterX, allIneqSlack, noise, -1);
 
@@ -311,12 +320,13 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
                 }
             }
 
+            myStepNotTaken = stepLength <= ZERO && this.getConstraintToInclude() < 0 && !SOLUTION.isSmall(normCurrX, normStepX);
+
             if (stepLength > ZERO) {
                 if (this.isLogProgress()) {
                     this.log("Performing update with step length {} adding constraint {}", stepLength, this.getConstraintToInclude());
                 }
                 iterX.axpy(stepLength, soluX);
-                myDependent.clear();
             } else if (this.isLogProgress()) {
                 this.log("Do nothing because step length {} and size {} but add constraint {}", stepLength, normStepX, this.getConstraintToInclude());
             }
@@ -324,6 +334,8 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
 
         } else {
             // Zero solution
+
+            myStepNotTaken = false;
 
             if (this.isLogDebug()) {
                 this.log("Step too small!");
@@ -536,17 +548,13 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
      */
     protected final boolean isActiveConstraintsSatisfied(final Access1D<Double> solution) {
 
-        MatrixStore<Double> mtrxBE = this.getMatrixBE();
-        for (int i = 0, limit = this.countEqualityConstraints(); i < limit; i++) {
-            double rhs = mtrxBE.doubleValue(i);
-            if (Math.abs(this.getMatrixAE(i).dot(solution) - rhs) > FEASIBILITY.error(rhs)) {
-                return false;
-            }
-        }
+        int nbEqus = this.countEqualityConstraints();
+        int[] incl = this.getIncluded();
 
-        for (int i : this.getIncluded()) {
-            double rhs = this.getMatrixBI(i);
-            if (Math.abs(this.getMatrixAI(i).dot(solution) - rhs) > FEASIBILITY.error(rhs)) {
+        for (int k = 0, limit = nbEqus + incl.length; k < limit; k++) {
+            int key = k < nbEqus ? k : nbEqus + incl[k - nbEqus];
+            double rhs = this.getB(key);
+            if (Math.abs(this.getRow(key).dot(solution) - rhs) > FEASIBILITY.error(rhs)) {
                 return false;
             }
         }
@@ -593,6 +601,14 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
             this.exclude(toExclude);
             myDependent.clear();
             return true;
+        }
+
+        if (myStepNotTaken) {
+            if (this.isLogProgress()) {
+                this.log("Stop, not optimal - the step to the working set minimum was not taken");
+            }
+            state = State.FEASIBLE;
+            return false;
         }
 
         if (this.isLogDebug()) {
@@ -726,9 +742,45 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
         return retVal;
     }
 
+    /**
+     * The maximum number of inequality constraints, with zero slack at the initial solution, to include in
+     * the initial working set. Any others are included one at a time, when they block a step.
+     */
+    int countInitiallyIncluded() {
+        return Math.abs((this.countVariables() / 2) - this.countEqualityConstraints());
+    }
+
     @Override
     int countIterationConstraints() {
         return this.countEqualityConstraints() + this.countIncluded();
+    }
+
+    /**
+     * The step should not change the slack of any of the active constraints (equalities and included
+     * inequalities). How much it does anyway is a measure of the numerical noise in the step – the largest
+     * change in the distance to an active constraint.
+     */
+    double estimateNoise(final Access1D<Double> step) {
+
+        double noise = ZERO;
+
+        for (int i = 0, limit = this.countEqualityConstraints(); i < limit; i++) {
+            noise = Math.max(noise, Math.abs(this.getMatrixAE(i).dot(step)) / this.getRowNormAE(i));
+        }
+
+        for (int i : this.getIncluded()) {
+            noise = Math.max(noise, Math.abs(this.getMatrixAI(i).dot(step)) / this.getRowNormAI(i));
+        }
+
+        return noise;
+    }
+
+    /**
+     * The right-hand side of a constraint, by its key, see {@link #getRow(int)}.
+     */
+    double getB(final int key) {
+        int nbEqus = this.countEqualityConstraints();
+        return key < nbEqus ? this.getMatrixBE().doubleValue(key) : this.getMatrixBI(key - nbEqus);
     }
 
     int getConstraintToInclude() {
@@ -792,6 +844,15 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
 
     R064Store getIterationX() {
         return myIterationX;
+    }
+
+    /**
+     * The body of a constraint, by its key: the equality constraints first, then the inequality constraints –
+     * as the Schur complement is indexed.
+     */
+    SparseArray<Double> getRow(final int key) {
+        int nbEqus = this.countEqualityConstraints();
+        return key < nbEqus ? this.getMatrixAE(key) : this.getMatrixAI(key - nbEqus);
     }
 
     PhysicalStore<Double> getSlackI() {
@@ -858,6 +919,7 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
 
         myActivator.excludeAll();
         myDependent.clear();
+        myStepNotTaken = false;
         myExcluded = null;
         myIncluded = null;
 
@@ -871,7 +933,7 @@ abstract class ActiveSetSolver extends ConstrainedSolver {
             this.log("Redundant contraints!");
         }
 
-        int maxToInclude = Math.abs((nbVars / 2) - nbEqus);
+        int maxToInclude = this.countInitiallyIncluded();
 
         if (nbInes > 0 && maxToInclude > 0) {
 

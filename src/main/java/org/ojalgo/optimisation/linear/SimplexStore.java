@@ -33,6 +33,7 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import org.ojalgo.equation.Equation;
+import org.ojalgo.matrix.store.R064CSR;
 import org.ojalgo.netio.BasicLogger;
 import org.ojalgo.optimisation.Equilibrator;
 import org.ojalgo.optimisation.Optimisation;
@@ -100,6 +101,11 @@ abstract class SimplexStore {
     }
 
     /**
+     * A basic artificial variable at a value this small, or smaller, is at zero, see
+     * {@link #isAnyArtificialOffZero()}.
+     */
+    private static final double ARTIFICIAL_ZERO = 1E-9;
+    /**
      * Restart the devex reference framework when the largest weight exceeds this, see
      * {@link #resetEdgeWeightsIfDegraded(double)}.
      */
@@ -156,8 +162,9 @@ abstract class SimplexStore {
     private transient boolean myCachedOriginalBoundsValid = false;
     /**
      * Per-instance scratch for {@link #generateCutCandidates(boolean[], NumberContext, double)} when scaling
-     * is active: model-variable bounds transformed back to original space (slack bounds copied through
-     * unchanged). Invalidated by {@link #invalidateCachedOriginalBounds()} whenever the bounds change.
+     * is active: the bounds transformed back to original space, those of the model variables by their column
+     * scales and those of the slacks by their row scales. Invalidated by
+     * {@link #invalidateCachedOriginalBounds()} whenever the bounds change.
      */
     private transient double[] myCachedOriginalLowerBounds = null;
     private transient double[] myCachedOriginalUpperBounds = null;
@@ -171,21 +178,21 @@ abstract class SimplexStore {
      */
     private transient int[] myExcludedReverseMap = null;
     private transient boolean myExcludedReverseMapValid = false;
-    private final double[] myLowerBounds;
-    private final EnumPartition<SimplexStore.ColumnState> myPartition;
+    private double[] myLowerBounds;
+    private EnumPartition<SimplexStore.ColumnState> myPartition;
     private int myRemainingArtificials;
     /**
      * See {@link #getStateHash()}. Initially every variable is basic, and the hash is 0.
      */
     private long myStateHash = 0L;
     private final List<String> myToStringList = new ArrayList<>();
-    private final double[] myUpperBounds;
+    private double[] myUpperBounds;
 
     /**
      * Either the primal or dual devex edge weights, depending on the algorithm used. Sized so that it can
      * hold either.
      */
-    final double[] edgeWeights;
+    double[] edgeWeights;
     /**
      * Optional Ruiz-style scaling installed by the concrete store in
      * {@link #doneBuilding(Optimisation.Options)}. When non-null, the LP data has been scaled and
@@ -199,16 +206,16 @@ abstract class SimplexStore {
     /**
      * included == in the basis
      */
-    final int[] included;
+    int[] included;
     /**
      * The number of constraints (upper, lower and equality)
      */
-    final int m;
+    int m;
     /**
      * The number of variables totally (all kinds)
      */
-    final int n;
-    final LinearStructure structure;
+    int n;
+    LinearStructure structure;
 
     SimplexStore(final LinearStructure linearStructure) {
 
@@ -274,6 +281,28 @@ abstract class SimplexStore {
             solver.basis(basis);
         }
         return solver;
+    }
+
+    /**
+     * For a row l ≤ a·x ≤ u, with its logical variable a +1 column: the right-hand side b = u if u is finite,
+     * else l if l is finite, else 0, and the logical variable's bounds {@code [b − u, b − l]}. That is
+     * {@code [0, u − l]} for a two-sided row, {@code [0, ∞)} for an upper limit only, {@code (−∞, 0]} for a
+     * lower limit only, {@code [0, 0]} for an equality, and {@code (−∞, ∞)} for a row without limits (a free
+     * row).
+     *
+     * @param column The logical variable
+     * @param lower  l, −∞ if there is none
+     * @param upper  u, +∞ if there is none
+     * @return b
+     */
+    private double setLogicalBounds(final int column, final double lower, final double upper) {
+
+        double retVal = upper < Double.POSITIVE_INFINITY ? upper : lower > Double.NEGATIVE_INFINITY ? lower : ZERO;
+
+        myLowerBounds[column] = retVal - upper;
+        myUpperBounds[column] = retVal - lower;
+
+        return retVal;
     }
 
     /**
@@ -375,6 +404,23 @@ abstract class SimplexStore {
         this.invalidateCachedOriginalBounds();
     }
 
+    /**
+     * Adds rows after the others, see {@link LinearStructure#withRows(int)}: l ≤ a·x ≤ u over the model
+     * variables, each with a logical variable of its own, a new column after all others, basic. The basis
+     * then stays dual feasible, but may no longer be primal feasible. The default does nothing: a tableau
+     * can't.
+     *
+     * @param extended The structure with the rows added, and their constraint map entries set
+     * @param rows     The rows, over the model variables, without zeros, see
+     *                 {@link LinearData#rows(org.ojalgo.optimisation.Expression[], java.util.function.IntUnaryOperator, int)}
+     * @param lower    Per row, l, −∞ if there is none
+     * @param upper    Per row, u, +∞ if there is none
+     * @return true if the rows were added, false if nothing was done
+     */
+    boolean addRows(final LinearStructure extended, final R064CSR rows, final double[] lower, final double[] upper) {
+        return false;
+    }
+
     abstract void calculateDualDirection(ExitInfo exit);
 
     /**
@@ -386,6 +432,32 @@ abstract class SimplexStore {
     abstract void calculatePrimalDirection(EnterInfo enter);
 
     /**
+     * A cut from {@link TableauCutGenerator} has coefficients on the non-basic variables' distances from the
+     * bounds they are at. Here those of the slacks at their upper bound U that also have a finite lower bound
+     * L, those of two-sided rows, are moved to the distance from L: c (U − s) = c (U − L) − c (s − L). Then a
+     * slack's coefficient is on s − L = s for an upper limit u and for a two-sided row, s = u − a·x, and on
+     * −s for a lower limit l, −s = a·x − l, wherever the slack is.
+     */
+    final void complementSlacksAtUpper(final Equation cut, final double[] lowers, final double[] uppers, final boolean[] atUpper) {
+
+        int nbModelVars = structure.countModelVariables();
+        double limit = cut.getRHS();
+
+        for (int je = 0; je < excluded.length; je++) {
+            int j = excluded[je];
+            if (j >= nbModelVars && j < atUpper.length && atUpper[j] && lowers[j] > Double.NEGATIVE_INFINITY) {
+                double cj = cut.doubleValue(j);
+                if (cj != ZERO) {
+                    limit -= cj * (uppers[j] - lowers[j]);
+                    cut.set(j, -cj);
+                }
+            }
+        }
+
+        cut.setRHS(limit);
+    }
+
+    /**
      * The simplex' constraints body (including the parts corresponding to slack and artificial variables).
      * Only for building: a store may release it in {@link #doneBuilding(Optimisation.Options)}, and then
      * throws {@link IllegalStateException} ({@link RevisedStore} does).
@@ -393,7 +465,7 @@ abstract class SimplexStore {
     abstract Mutate2D constraintsBody();
 
     /**
-     * The simplex' constraints RHS.
+     * The simplex' constraints RHS, b.
      */
     abstract Mutate1D constraintsRHS();
 
@@ -425,7 +497,8 @@ abstract class SimplexStore {
     /**
      * Called once after the constraint matrix, RHS, and objective have been fully populated and before any
      * solver operations (basis reset, shift, iteration). Subclasses may override to freeze mutable build-time
-     * data structures into efficient solve-time representations.
+     * data structures into efficient solve-time representations. The problem is equilibrated, if that is
+     * asked for.
      */
     void doneBuilding(final Optimisation.Options options) {
 
@@ -438,6 +511,27 @@ abstract class SimplexStore {
         } else {
             equilibrator = this.newEquilibrator(nbIters, nbPrims, nbDuals);
         }
+    }
+
+    /**
+     * Exchanges a basic and a non-basic variable, without a pivot: only the partition changes. The basic
+     * variable at {@code exit} leaves, to the bound given, and {@code enterColumn} takes its position. Then
+     * the basis must be refactorised, and everything recomputed.
+     *
+     * @param exit        The basis position
+     * @param exitToBound {@link ColumnState#LOWER} or {@link ColumnState#UPPER}
+     * @param enterColumn The non-basic variable
+     */
+    final void exchange(final int exit, final ColumnState exitToBound, final int enterColumn) {
+
+        if (this.isArtificial(included[exit])) {
+            --myRemainingArtificials;
+        }
+        if (this.isArtificial(enterColumn)) {
+            ++myRemainingArtificials;
+        }
+
+        this.updateBasis(exit, exitToBound, this.getExcludedReverseMap()[enterColumn]);
     }
 
     /**
@@ -500,6 +594,58 @@ abstract class SimplexStore {
 
     abstract double extractValue();
 
+    /**
+     * For {@link #addRows(LinearStructure, R064CSR, double[], double[])}: the structure, the sizes, the
+     * bounds and states of the new logical variables, and the basis. The right-hand side b of a row, and the
+     * bounds of its logical variable, are as {@link #load(LinearData)} sets them, see
+     * {@link #setLogicalBounds(int, double, double)}.
+     *
+     * @return Per row, b, for the subclass to add to its right-hand side
+     */
+    final double[] extendRows(final LinearStructure extended, final double[] lower, final double[] upper) {
+
+        int nbRows = lower.length;
+        int oldM = m;
+        int oldN = n;
+
+        structure = extended;
+        m = oldM + nbRows;
+        n = oldN + nbRows;
+
+        myLowerBounds = Arrays.copyOf(myLowerBounds, n);
+        myUpperBounds = Arrays.copyOf(myUpperBounds, n);
+
+        double[] retVal = new double[nbRows];
+        for (int r = 0; r < nbRows; r++) {
+            retVal[r] = this.setLogicalBounds(oldN + r, lower[r], upper[r]);
+        }
+
+        EnumPartition<SimplexStore.ColumnState> partition = new EnumPartition<>(n, ColumnState.BASIS);
+        for (int j = 0; j < oldN; j++) {
+            partition.update(j, myPartition.get(j));
+        }
+        myPartition = partition;
+
+        included = Arrays.copyOf(included, m);
+        for (int r = 0; r < nbRows; r++) {
+            included[oldM + r] = oldN + r;
+        }
+
+        int nbWeights = edgeWeights.length;
+        edgeWeights = Arrays.copyOf(edgeWeights, Math.max(m, n - m));
+        Arrays.fill(edgeWeights, nbWeights, edgeWeights.length, ONE);
+
+        this.invalidateCachedOriginalBounds();
+        this.invalidateExcludedReverseMap();
+
+        return retVal;
+    }
+
+    /**
+     * A Gomory mixed-integer cut, see {@link TableauCutGenerator}, with coefficients on the model variables
+     * themselves, and on the slacks as described at
+     * {@link #complementSlacksAtUpper(Equation, double[], double[], boolean[])}.
+     */
     Equation generateCut(final Primitive1D body, final int index, final double rhs, final double fractionality, final boolean[] integers, final double[] lowers,
             final double[] uppers, final boolean[] atUpper, final boolean relaxation) {
 
@@ -523,6 +669,7 @@ abstract class SimplexStore {
                 }
             }
             retVal.setRHS(limit);
+            this.complementSlacksAtUpper(retVal, lowers, uppers, atUpper);
         }
 
         return retVal;
@@ -531,11 +678,15 @@ abstract class SimplexStore {
     /**
      * When {@link SimplexSolver} is used as node solver for {@link IntegerSolver} this method generates cut
      * candidates.
+     * <p>
+     * There are none if an artificial variable is basic at a value other than zero, see
+     * {@link #isAnyArtificialOffZero()}. One that is basic at zero is just a degenerate basic variable, and
+     * does not stop the others' rows from giving cuts.
      */
     final Collection<Equation> generateCutCandidates(final boolean[] integer, final NumberContext accuracy, final double fractionality,
             final boolean relaxation) {
 
-        if (myRemainingArtificials > 0) {
+        if (myRemainingArtificials > 0 && this.isAnyArtificialOffZero()) {
             return Collections.emptyList();
         }
 
@@ -553,8 +704,7 @@ abstract class SimplexStore {
         // For the basic variable j at row i (must be a model variable for an integer cut),
         //   rhs_orig    = primal.values[j] * rhs_scaled
         //   row_orig[k] = primal.values[j] / C_p[k] * row_scaled[k]
-        //   bound_orig[k] = bound_scaled[k] * C_p[k]   (only model-var bounds were scaled at build time;
-        //                                               slack bounds remain in original space already)
+        //   bound_orig[k] = bound_scaled[k] * C_p[k]
         boolean scaled = equilibrator != null;
         double[] primalScale = scaled ? equilibrator.primal.values : null;
         double[] dualScale = scaled ? equilibrator.dual.values : null;
@@ -574,9 +724,11 @@ abstract class SimplexStore {
                     myCachedOriginalLowerBounds[k] = myLowerBounds[k] * primalScale[k];
                     myCachedOriginalUpperBounds[k] = myUpperBounds[k] * primalScale[k];
                 }
-                if (limModel < len) {
-                    System.arraycopy(myLowerBounds, limModel, myCachedOriginalLowerBounds, limModel, len - limModel);
-                    System.arraycopy(myUpperBounds, limModel, myCachedOriginalUpperBounds, limModel, len - limModel);
+                for (int k = limModel; k < len; k++) {
+                    int homeRow = k - nbModelVars;
+                    double scale = homeRow < dualScale.length ? dualScale[homeRow] : ONE;
+                    myCachedOriginalLowerBounds[k] = myLowerBounds[k] / scale;
+                    myCachedOriginalUpperBounds[k] = myUpperBounds[k] / scale;
                 }
                 myCachedOriginalBoundsValid = true;
             }
@@ -789,6 +941,21 @@ abstract class SimplexStore {
     }
 
     /**
+     * Is any artificial variable in the basis at a value other than zero, by {@link #ARTIFICIAL_ZERO}? The
+     * artificial variables are those of the equality rows, with bounds [0, 0]. The dual simplex never needs
+     * to pivot out one that is basic at zero, and that of a row whose variables are all fixed stays basic.
+     * Only one off zero means the basis is not (primal) feasible.
+     */
+    private boolean isAnyArtificialOffZero() {
+        for (int i = 0; i < m; i++) {
+            if (this.isArtificial(included[i]) && Math.abs(this.getCurrentRHS(i)) > ARTIFICIAL_ZERO) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Is the basis (numerically) singular? Then solves with it are meaningless, and the iterations can not
      * continue. The default is false: a tableau is not factorised.
      */
@@ -834,6 +1001,56 @@ abstract class SimplexStore {
      */
     final boolean isRemainingArtificials() {
         return myRemainingArtificials > 0;
+    }
+
+    /**
+     * Builds the LP through the build API: the constraint body (see {@link #loadBody(LinearData)}), per row
+     * the right-hand side and the bounds of its logical variable, the +1 column
+     * {@code structure.countModelVariables() + i} (see {@link #setLogicalBounds(int, double, double)}), and
+     * per column the bounds and the cost. The structure must match: as many model variables as the data has
+     * columns, and as many constraints as it has rows.
+     */
+    final void load(final LinearData data) {
+
+        this.loadBody(data);
+
+        Mutate1D mtrxB = this.constraintsRHS();
+        int nbModelVars = structure.countModelVariables();
+        for (int i = 0, limit = data.countRows(); i < limit; i++) {
+            mtrxB.set(i, this.setLogicalBounds(nbModelVars + i, data.rowLower[i], data.rowUpper[i]));
+        }
+
+        Mutate1D mtrxC = this.objective();
+        for (int j = 0, limit = data.countColumns(); j < limit; j++) {
+            myLowerBounds[j] = data.columnLower[j];
+            myUpperBounds[j] = data.columnUpper[j];
+            if (data.cost[j] != ZERO) {
+                mtrxC.set(j, data.cost[j]);
+            }
+        }
+    }
+
+    /**
+     * Writes the constraint body: per row the structural coefficients, and the +1 logical variable in column
+     * {@code rows.getColDim() + i}. Replays the rows through {@link #constraintsBody()}. A store may instead
+     * build its own representation directly from them.
+     */
+    void loadBody(final LinearData data) {
+
+        R064CSR rows = data.rows;
+        Mutate2D mtrxA = this.constraintsBody();
+
+        int nbColumns = rows.getColDim();
+        int[] pointers = rows.pointers;
+        int[] indices = rows.indices;
+        double[] values = rows.values;
+
+        for (int i = 0, limit = rows.getRowDim(); i < limit; i++) {
+            for (int k = pointers[i]; k < pointers[i + 1]; k++) {
+                mtrxA.set(i, indices[k], values[k]);
+            }
+            mtrxA.set(i, nbColumns + i, ONE);
+        }
     }
 
     final SimplexStore lower(final int index) {
@@ -884,8 +1101,7 @@ abstract class SimplexStore {
 
     /**
      * Recompute the values of the basic variables, from the right-hand side and the values of the non-basic
-     * variables, with the current basis representation. The default does nothing: a tableau has no other
-     * source for them.
+     * variables, with the current basis representation. The default does nothing.
      */
     void recomputeBasicSolution() {}
 
@@ -901,6 +1117,18 @@ abstract class SimplexStore {
     }
 
     abstract void removePhase1();
+
+    /**
+     * When the basis is singular, see {@link #isBasisSingular()}: the basic variables that make it so are
+     * replaced by logical variables, and leave to one of their bounds. The basis is then refactorised, and
+     * the basic solution, the duals and the reduced costs recomputed. Neither primal nor dual feasibility is
+     * kept. The default does nothing: a tableau is not factorised.
+     *
+     * @return true if the basis was repaired, and is no longer singular
+     */
+    boolean repairBasis() {
+        return false;
+    }
 
     /**
      * Everything that is not in the basis is set to be in at lower bound.
@@ -926,6 +1154,23 @@ abstract class SimplexStore {
         this.invalidateExcludedReverseMap();
     }
 
+    /**
+     * Sets the bounds of the variable, in unshifted space, see {@link #getOriginalLowerBound(int)}. A
+     * variable non-basic at its lower or upper bound is placed at the new one. Then the values of the basic
+     * variables must be recomputed, see {@link #recomputeBasicSolution()}.
+     */
+    void resetBounds(final int col, final double lower, final double upper) {
+
+        this.setBounds(col, lower, upper);
+
+        ColumnState state = this.getColumnState(col);
+        if (state == ColumnState.LOWER) {
+            this.setToLower(col);
+        } else if (state == ColumnState.UPPER) {
+            this.setToUpper(col);
+        }
+    }
+
     void resetEdgeWeights() {
         Arrays.fill(edgeWeights, ONE);
     }
@@ -943,13 +1188,30 @@ abstract class SimplexStore {
         }
     }
 
-    final void scaleBounds(final double[] scalars) {
+    /**
+     * Scales the bounds to the equilibrated problem: those of the model variables by the inverses of their
+     * column scales, and those of the slacks by the scales of their rows, as their values are scaled, see
+     * {@link #unscaleSolution(double[])}. Only the slack of a two-sided row has a bound that is neither 0 nor
+     * infinite.
+     */
+    final void scaleBounds(final Equilibrator<?> scaling) {
 
-        for (int j = 0, limit = scalars.length; j < limit; j++) {
-            double inv = scalars[j];
+        double[] primalInverse = scaling.primal.inverse;
+        for (int j = 0, limit = primalInverse.length; j < limit; j++) {
+            double inv = primalInverse[j];
             if (inv != ONE) {
                 myLowerBounds[j] *= inv;
                 myUpperBounds[j] *= inv;
+            }
+        }
+
+        double[] dualValues = scaling.dual.values;
+        int nbModelVars = primalInverse.length;
+        for (int i = 0, limit = Math.min(dualValues.length, n - nbModelVars); i < limit; i++) {
+            double scale = dualValues[i];
+            if (scale != ONE) {
+                myLowerBounds[nbModelVars + i] *= scale;
+                myUpperBounds[nbModelVars + i] *= scale;
             }
         }
     }
@@ -965,8 +1227,6 @@ abstract class SimplexStore {
      * bookkeeping.
      */
     abstract void setToUpper(int col);
-
-    abstract void setupClassicPhase1Objective();
 
     /**
      * Shift the phase-1 cost, and so the reduced cost, of the non-basic variable at {@code je} (its position

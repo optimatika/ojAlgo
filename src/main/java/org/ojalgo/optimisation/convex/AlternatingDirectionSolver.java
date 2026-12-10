@@ -30,7 +30,6 @@ import java.util.function.Supplier;
 
 import org.ojalgo.array.ArrayR064;
 import org.ojalgo.array.ArrayR256;
-import org.ojalgo.array.SparseArray.NonzeroView;
 import org.ojalgo.array.operation.AXPY;
 import org.ojalgo.array.operation.DOT;
 import org.ojalgo.array.operation.MULTIPLY;
@@ -87,7 +86,6 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
     static final class Composer<N extends Comparable<N>> {
 
         private final ColumnsSupplier<N> myA;
-        private transient PhysicalStore<N> myFullP = null;
         private final PhysicalStore<N> myL;
         private final ColumnsSupplier<N> myP;
         private final PhysicalStore<N> myQ;
@@ -110,7 +108,7 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
             myStructure = new Structure(m, n, mapped);
         }
 
-        MatrixStore<N> getA() {
+        ColumnsSupplier<N> getA() {
             return myA;
         }
 
@@ -118,25 +116,11 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
             return myL;
         }
 
-        MatrixStore<N> getP() {
-
-            if (myFullP == null) {
-
-                myFullP = myP.physical().make(myP);
-
-                for (int j = 0, n = myP.getColDim(); j < n; j++) {
-                    for (NonzeroView<N> nz : myP.getColumn(j).nonzeros()) {
-                        long i = nz.index();
-                        N value = nz.get();
-                        myFullP.set(i, j, value);
-                        if (i != j) {
-                            myFullP.set(j, i, value);
-                        }
-                    }
-                }
-            }
-
-            return myFullP;
+        /**
+         * Only the upper triangle, and the diagonal, of P – the lower triangle is not stored.
+         */
+        ColumnsSupplier<N> getP() {
+            return myP;
         }
 
         MatrixStore<N> getQ() {
@@ -193,9 +177,83 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
     abstract static class Configuration {
 
         /**
-         * Absolute iteration ceiling independent of problem size.
+         * Absolute iteration ceiling independent of problem size, see
+         * {@link #maxIterations(int, int, Optimisation.Options)}.
          */
-        private static final int MAX_ITERATIONS = 10_000;
+        private static final int MAX_ITERATIONS = 20_000;
+
+        /**
+         * The effort that may be spent on polishing during the iterations, see
+         * {@link AlternatingDirectionSolver#polish(double)}, relative to that of the iterations so far. The
+         * effort is counted in solves – an iteration is about one – with a factorisation estimated by
+         * {@link FactorKKT#estimateFactorisationCost()}. Limits how much slower polishing can make the solver
+         * when it does not succeed.
+         */
+        private static final double POLISH_EFFORT = 2.0;
+
+        /**
+         * The number of inverse iterations to find how to shift the multipliers when polishing, see
+         * {@link AlternatingDirectionSolver#shiftMultipliers(byte[], double[], double[], double)}.
+         */
+        private static final int POLISH_INVERSE_ITERATIONS = 4;
+
+        /**
+         * Polishing, see {@link AlternatingDirectionSolver#polish(double)}, is attempted during the
+         * iterations once the convergence ratio, see {@link Work#cachedConvergenceRatio}, is below this, and
+         * then again each time it has decreased by another factor {@link #POLISH_RATIO_STEP} – as long as
+         * there is {@link #POLISH_EFFORT} left.
+         */
+        private static final double POLISH_RATIO = 1E+6;
+
+        /**
+         * See {@link #POLISH_RATIO}.
+         */
+        private static final double POLISH_RATIO_STEP = 10.0;
+
+        /**
+         * Iterative refinement, when polishing, continues as long as each step reduces at least one of the
+         * residuals by this factor, see
+         * {@link AlternatingDirectionSolver#refinePolished(byte[], double[], double[], double[], double[])}.
+         * With the smaller {@link #POLISH_WEIGHTS} it converges slowly.
+         */
+        private static final double POLISH_REFINEMENT_RATE = 0.9;
+
+        /**
+         * The maximum number of iterative refinement steps when polishing, see
+         * {@link AlternatingDirectionSolver#refinePolished(byte[], double[], double[], double[], double[])}.
+         */
+        private static final int POLISH_REFINEMENTS = 30;
+
+        /**
+         * The number of times, per guess, the constraints with wrong-signed multipliers are released and the
+         * polishing attempt repeated, see {@link AlternatingDirectionSolver#polish(double)}.
+         */
+        private static final int POLISH_RELEASES = 2;
+
+        /**
+         * The relative slacks for which constraints are guessed to be active when polishing, see
+         * {@link AlternatingDirectionSolver#polish(double)}, one guess each. 0 means only those the dual
+         * variables point to, and those violated.
+         */
+        private static final double[] POLISH_SLACKS = { 0.0, 1E-6, 1E-4, 1E-3 };
+
+        /**
+         * The dual weight, ρ, of the inactive constraints when polishing, see
+         * {@link AlternatingDirectionSolver#polish(double)}. With {@link #RHO_MIN}, as for constraints
+         * without bounds, the KKT matrix gets -1/{@link #RHO_MIN} on the diagonal, and a variable without a
+         * quadratic term then gets a pivot of about {@link #SIGMA} – too small, relative to the others, for
+         * the factorisation. Iterative refinement removes the effect of the weight.
+         */
+        private static final double POLISH_WEIGHT_INACTIVE = 1E-2;
+
+        /**
+         * The dual weights, ρ, of the active constraints when polishing, see
+         * {@link AlternatingDirectionSolver#polish(double)}, tried in order until the factorisation succeeds.
+         * The first is the largest the iterations use, for equality constraints. An active constraint
+         * eliminated before its variables gets the pivot -1/ρ, and with a large weight that may be too small,
+         * relative to the others, for the factorisation.
+         */
+        private static final double[] POLISH_WEIGHTS = { Configuration.RHO_EQ_OVER_RHO_INEQ * Configuration.RHO_MAX, 1E+8, Configuration.RHO_MAX, 1E+4 };
 
         /**
          * How often (in iterations) to check termination and consider adapting rho. Higher values reduce
@@ -206,10 +264,10 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
         /**
          * Convergence tolerance for optimality: the primal and dual residuals must be below
          * {@code error(magnitude)} – a relative error of 1e-8, or an absolute error of 5e-9 for small
-         * magnitudes. The absolute error is what keeps the solutions feasible to ojAlgo's validation
-         * standards, and the primal residual (feasibility) is what takes most iterations to get down. The
-         * relative error is well below that of validation, but much looser than what a first-order method
-         * reaches without very many more iterations.
+         * magnitudes. The magnitude is the largest over all rows, so a row with a small limit may be off by
+         * much more than 1e-8 of its own size. Solutions that converge this way are therefore not always
+         * feasible to ojAlgo's default validation, {@link Optimisation.Options#feasibility}; polished
+         * solutions, see {@link AlternatingDirectionSolver#polish(double)}, are.
          */
         static final NumberContext ACCURACY = NumberContext.of(9, 8);
 
@@ -245,23 +303,6 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
          * setting; the runtime value is tracked separately in {@link Work#baseRho}. This value absolutely
          * must lie within {@code [RHO_MIN, RHO_MAX]}.
          */
-        /**
-         * Continuing beyond the iteration limit is only allowed up to this multiple of it – and only when
-         * convergence is predicted within that.
-         */
-        static final double PROGRESS_EXTENSION = 2.0;
-
-        /**
-         * Convergence is not assessed before this many iterations...
-         */
-        static final int PROGRESS_MIN_ITERATIONS = 500;
-
-        /**
-         * ...or before this fraction of the iteration limit. Convergence often stalls for a while before
-         * picking up again (typically after rho has been adapted).
-         */
-        static final double PROGRESS_START = 0.4;
-
         static final double RHO = 0.1;
         /**
          * Multiplier applied to base rho for equality constraints. Equality constraints benefit from a much
@@ -292,7 +333,11 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
         static final double SMALL = 1e-10;
 
         /**
-         * @return A size-dependent iteration limit: 400 × √(m + n) iterations, capped by the user's
+         * The iterations are not stopped early when they seem to have stalled. Convergence often stalls for
+         * long before picking up again (typically after rho has been adapted), and no rule tried to tell
+         * those apart from the runs that never converge saved much time without losing solutions.
+         *
+         * @return A size-dependent iteration limit: 800 × √(m + n) iterations, capped by the user's
          *         {@link Options#iterations_abort} and the absolute ceiling {@link #MAX_ITERATIONS}.
          */
         static int maxIterations(final int m, final int n, final Optimisation.Options options) {
@@ -302,18 +347,8 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
                 max = MAX_ITERATIONS;
             }
 
-            int candidate = (int) (400.0 * Math.sqrt(m + n));
+            int candidate = (int) (800.0 * Math.sqrt(m + n));
             return Math.min(candidate, max);
-        }
-
-        /**
-         * @return The number of iterations that may be used when convergence is predicted soon after
-         *         {@link #maxIterations(int, int, Optimisation.Options)} – never more than the user's
-         *         {@link Options#iterations_abort}.
-         */
-        static int maxIterationsExtended(final int maxIterations, final Optimisation.Options options) {
-            int extended = (int) (PROGRESS_EXTENSION * maxIterations);
-            return Math.min(extended, options.iterations_abort);
         }
 
         static int updateInterval(final int maxIterations, final Optimisation.Options options) {
@@ -349,8 +384,10 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
         /**
          * An approximate solution - not converged, but the relaxed tolerances are met - is accepted as
          * optimal if it validates against the model. When not even the relaxed tolerances are met the
-         * solution is all NaN - that would pass the validation, but stays APPROXIMATE. No infeasibility
-         * certificate: an INFEASIBLE result has neither dual values nor a reduced gradient.
+         * solution is all NaN - that would pass the validation, but stays APPROXIMATE. That is checked on the
+         * solver's result: with extended precision the model's values are {@code BigDecimal}, and have no
+         * NaN. No infeasibility certificate: an INFEASIBLE result has neither dual values nor a reduced
+         * gradient.
          */
         @Override
         public Result toModelState(final Result solverState, final ExpressionsBasedModel model) {
@@ -367,7 +404,7 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
                         this.getSolverSense());
             }
 
-            if (modelState.getState() == State.APPROXIMATE && ConvexSolver.isFinite(modelState) && model.validate(modelState)) {
+            if (modelState.getState() == State.APPROXIMATE && ConvexSolver.isFinite(solverState) && model.validate(modelState)) {
                 modelState = modelState.withState(State.OPTIMAL);
             }
 
@@ -474,72 +511,6 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
     /**
      * Primal–dual solution pair (x, y).
      */
-    /**
-     * Tracks how fast the solver converges – how fast the (logarithm of the) ratio between the residuals and
-     * their tolerances decreases – to decide whether it is worth continuing. Continues, even beyond the
-     * iteration limit, as long as convergence is predicted within the extended limit. Stops early, before the
-     * iteration limit, when it is not. The rate is measured over the second half of the iterations so far,
-     * comparing the smallest ratios around the midpoint and in the last tenth.
-     */
-    static final class Progress {
-
-        private final int[] myIterations;
-        private final int myLimit;
-        private final int myLimitExtended;
-        private final double[] myLogRatios;
-        private int mySize = 0;
-
-        Progress(final int limit, final int limitExtended, final int interval) {
-            super();
-            myLimit = limit;
-            myLimitExtended = limitExtended;
-            int capacity = limitExtended / Math.max(1, interval) + 2;
-            myIterations = new int[capacity];
-            myLogRatios = new double[capacity];
-        }
-
-        private double minimum(final double fromIteration, final double toIteration) {
-            double retVal = Double.POSITIVE_INFINITY;
-            for (int i = 0; i < mySize; i++) {
-                if (myIterations[i] >= fromIteration && myIterations[i] <= toIteration) {
-                    retVal = Math.min(retVal, myLogRatios[i]);
-                }
-            }
-            return retVal;
-        }
-
-        /**
-         * @param iteration The current iteration
-         * @param ratio     The current {@link Work#cachedConvergenceRatio}
-         * @return true if it is worth continuing
-         */
-        boolean isWorthContinuing(final int iteration, final double ratio) {
-
-            if (!Double.isFinite(ratio) || ratio <= PrimitiveMath.ZERO) {
-                return iteration < myLimit;
-            }
-
-            if (mySize < myIterations.length) {
-                myIterations[mySize] = iteration;
-                myLogRatios[mySize] = Math.log10(ratio);
-                mySize++;
-            }
-
-            if (iteration < Math.max(Configuration.PROGRESS_START * myLimit, Configuration.PROGRESS_MIN_ITERATIONS)) {
-                return iteration < myLimit;
-            }
-
-            double then = this.minimum(0.45 * iteration, 0.55 * iteration);
-            double now = this.minimum(0.9 * iteration, iteration);
-            double rate = (then - now) / (0.5 * iteration);
-
-            double predicted = rate > PrimitiveMath.ZERO ? now / rate : Double.POSITIVE_INFINITY;
-
-            return iteration < myLimitExtended && predicted <= myLimitExtended - iteration;
-        }
-
-    }
-
     static final class Solution {
 
         /** Primal variables x. */
@@ -990,8 +961,39 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
     /** Problem data */
     private final Problem myData;
 
+    /**
+     * The estimated cost of a KKT refactorisation, relative to that of a solve, see
+     * {@link FactorKKT#estimateFactorisationCost()}.
+     */
+    private final double myFactorisationCost;
+
     /** KKT System body */
     private final FactorKKT myKKT;
+
+    /**
+     * The KKT system is factorised with the dual weights of polishing, see {@link #polish(double)}, and needs
+     * to be refactorised with ρ before it is used for iterations again.
+     */
+    private transient boolean myKKTPolished = false;
+
+    /**
+     * The effort spent on polishing, see {@link #polish(double)}, counted in solves – see
+     * {@link Configuration#POLISH_EFFORT}. Reset for each solve.
+     */
+    private transient double myPolishEffort = 0.0;
+
+    /**
+     * The latest guess of which constraints are active, when polishing, see {@link #polish(double)} – the
+     * same guess would give the same solution. Reset for each solve, and when polishing runs out of budget.
+     */
+    private transient byte[] myPolishGuess = null;
+
+    /**
+     * Index of the first of the {@link Configuration#POLISH_WEIGHTS} to try, when polishing, see
+     * {@link #polish(double)} – those before it failed to factorise. Reset for each solve, and left unchanged
+     * when none of them factorise, as they may for another guess.
+     */
+    private transient int myPolishWeight = 0;
 
     /** scaling vectors */
     private final RuizScaling myScaling;
@@ -1025,6 +1027,7 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
         this.updateRho(true, false);
 
         myKKT = FactorKKT.of(data.P, data.A, Configuration.SIGMA, myWork.rho);
+        myFactorisationCost = myKKT.estimateFactorisationCost();
 
         state = State.UNEXPLORED;
     }
@@ -1097,6 +1100,17 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
     }
 
     /**
+     * Replaces x and {@code A x} of the iterate, and sets z to the projection of {@code A x} onto the limits.
+     */
+    private void acceptPoint(final double[] x, final double[] Ax) {
+        System.arraycopy(x, 0, myWork.x, 0, x.length);
+        System.arraycopy(Ax, 0, myWork.Ax, 0, Ax.length);
+        for (int i = 0; i < Ax.length; i++) {
+            myWork.z[i] = this.project(i, Ax[i]);
+        }
+    }
+
+    /**
      * Adapts the penalty parameter ρ based on current primal/dual residuals.
      * <p>
      * If {@link #estimateRho()} differs from the current {@link Work#baseRho} by more than
@@ -1119,21 +1133,42 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
     }
 
     /**
+     * The magnitude of the terms of the dual residual, see
+     * {@link #calculateDualResidual(double[], double[], double[], double[], double[])}: the largest element
+     * of q, {@code P x} and {@code A' y}.
+     */
+    private double calculateDualMagnitude(final double[] Px, final double[] yA) {
+        return MissingMath.max(NRMINF.invoke(myData.q), NRMINF.invoke(yA), NRMINF.invoke(Px));
+    }
+
+    /**
      * Computes the dual residual {@code ‖P x + q + A' y‖∞} and stores the residual vector in {@link Work#x0}
      * for {@link #estimateRho()}.
      */
     private double calculateDualResidual() {
-
-        System.arraycopy(myData.q, 0, myWork.x0, 0, myData.getColDim());
-
-        R064CSC.multiplySymmetric(myWork.Px, myData.P, myWork.x);
-
-        AXPY.invoke(myWork.x0, PrimitiveMath.ONE, myWork.Px, myWork.x0);
-
-        R064CSC.multiply(myWork.yA, myWork.y, myData.A);
-        AXPY.invoke(myWork.x0, 1, myWork.yA, myWork.x0);
-
+        this.calculateDualResidual(myWork.x, myWork.y, myWork.Px, myWork.yA, myWork.x0);
         return NRMINF.invoke(myWork.x0);
+    }
+
+    /**
+     * The residual of the dual (stationarity) condition at x and y, {@code P x + q + A' y}.
+     *
+     * @param Px       Output, {@code P x}
+     * @param yA       Output, {@code A' y}
+     * @param residual Output, the residual – only the first n elements are set
+     * @return {@code ‖P x + q + A' y‖∞}, NaN if any element is
+     */
+    private double calculateDualResidual(final double[] x, final double[] y, final double[] Px, final double[] yA, final double[] residual) {
+
+        R064CSC.multiplySymmetric(Px, myData.P, x);
+        R064CSC.multiply(yA, y, myData.A);
+
+        double retVal = PrimitiveMath.ZERO;
+        for (int j = 0, n = myData.getColDim(); j < n; j++) {
+            residual[j] = Px[j] + myData.q[j] + yA[j];
+            retVal = Math.max(retVal, Math.abs(residual[j]));
+        }
+        return retVal;
     }
 
     /**
@@ -1146,6 +1181,21 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
         AXPY.invoke(myWork.z0, PrimitiveMath.NEG, myWork.z, myWork.Ax);
 
         return NRMINF.invoke(myWork.z0);
+    }
+
+    /**
+     * The support function of the limits at y: {@code u'y⁺ + l'y⁻}.
+     */
+    private double calculateSupport(final double[] y) {
+        double retVal = PrimitiveMath.ZERO;
+        for (int i = 0, m = myData.getRowDim(); i < m; i++) {
+            if (y[i] > PrimitiveMath.ZERO) {
+                retVal += myData.u[i] * y[i];
+            } else if (y[i] < PrimitiveMath.ZERO) {
+                retVal += myData.l[i] * y[i];
+            }
+        }
+        return retVal;
     }
 
     /**
@@ -1182,18 +1232,33 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
             problemPrimalInfeasible = this.isPrimalInfeasible(approximate ? Configuration.APPROXIMATE : Configuration.INFEASIBILITY);
         }
 
-        double dualMagnitude = MissingMath.max(NRMINF.invoke(myData.q), NRMINF.invoke(myWork.yA), NRMINF.invoke(myWork.Px));
+        double dualMagnitude = this.calculateDualMagnitude(myWork.Px, myWork.yA);
         myWork.cachedDualMagnitude = dualMagnitude;
         double dualTolerance = accuracy.error(dualMagnitude);
-
-        if (!approximate) {
-            myWork.cachedConvergenceRatio = Math.max(primRatio, dualResidual / dualTolerance);
-        }
 
         if (dualResidual < dualTolerance) {
             iterationDualFeasible = true;
         } else {
             problemDualInfeasible = this.isDualInfeasible(approximate ? Configuration.APPROXIMATE : Configuration.INFEASIBILITY);
+        }
+
+        if (iterationPrimalFeasible && iterationDualFeasible && !approximate) {
+
+            double[] x = myWork.x.clone();
+            double[] Ax = new double[myData.getRowDim()];
+
+            double clampedRatio = this.clampToBounds(x, Ax) / accuracy.error(primMagnitude);
+
+            if (clampedRatio < PrimitiveMath.ONE) {
+                this.acceptPoint(x, Ax);
+            } else {
+                iterationPrimalFeasible = false;
+                primRatio = clampedRatio;
+            }
+        }
+
+        if (!approximate) {
+            myWork.cachedConvergenceRatio = Math.max(primRatio, dualResidual / dualTolerance);
         }
 
         if (iterationPrimalFeasible && iterationDualFeasible) {
@@ -1214,6 +1279,42 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
     }
 
     /**
+     * Moves each variable with a bound row onto its bounds, as the model will when the solution is written
+     * back to it (variable values are clamped to their limits), and then calculates {@code A x} at that
+     * point. The bound rows hold the variable bounds to within the same global tolerance as any other row, so
+     * a variable near zero may be outside its bound by an amount that is small relative to the problem but
+     * not to the rows it is part of – clamping moves it and those rows absorb the difference.
+     *
+     * @param x  The (scaled) primal solution, clamped in place
+     * @param Ax Output, {@code A x} at the clamped point
+     * @return The largest violation of any row at the clamped point, {@code ‖A x - Π(A x)‖∞} where {@code Π}
+     *         projects onto {@code [l, u]}
+     */
+    private double clampToBounds(final double[] x, final double[] Ax) {
+
+        for (int j = 0; j < x.length; j++) {
+            int row = myStructure.getBoundRow(j);
+            if (row >= 0) {
+                double coefficient = myStructure.getBoundScale(j) * myScaling.dual.values[row] * myScaling.primal.values[j];
+                double value = coefficient * x[j];
+                if (value < myData.l[row]) {
+                    x[j] = myData.l[row] / coefficient;
+                } else if (value > myData.u[row]) {
+                    x[j] = myData.u[row] / coefficient;
+                }
+            }
+        }
+
+        R064CSC.multiply(Ax, myData.A, x);
+
+        double retVal = PrimitiveMath.ZERO;
+        for (int i = 0; i < Ax.length; i++) {
+            retVal = Math.max(retVal, Math.abs(Ax[i] - this.project(i, Ax[i])));
+        }
+        return retVal;
+    }
+
+    /**
      * Computes the reduced gradient, in the bounded-variable sense, in original (unscaled) coordinates: the
      * gradient of the Lagrangian without the variable-bound rows, so that at an optimum it is non-zero only
      * for variables at an active bound. (The bound multipliers are also reported as dual values, with the
@@ -1226,8 +1327,6 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
     private double[] computeReducedGradient() {
         int n = myData.getColDim();
         double[] gradient = new double[n];
-        double[] Px = new double[n];
-        double[] yA = new double[n];
         double[] rowMultipliers = Arrays.copyOf(myWork.y, myWork.y.length);
         for (int j = 0; j < n; j++) {
             int boundRow = myStructure.getBoundRow(j);
@@ -1235,11 +1334,10 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
                 rowMultipliers[boundRow] = PrimitiveMath.ZERO;
             }
         }
-        R064CSC.multiplySymmetric(Px, myData.P, myWork.x);
-        R064CSC.multiply(yA, rowMultipliers, myData.A);
+        this.calculateDualResidual(myWork.x, rowMultipliers, new double[n], new double[n], gradient);
         double invCost = PrimitiveMath.ONE / (myScaling.cost * myStructure.getObjectiveAdjustmentFactor());
         for (int j = 0; j < n; j++) {
-            gradient[j] = (Px[j] + myData.q[j] + yA[j]) * myScaling.primal.inverse[j] * invCost;
+            gradient[j] = gradient[j] * myScaling.primal.inverse[j] * invCost;
         }
         return gradient;
     }
@@ -1262,13 +1360,73 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
         primalResidual /= (primScale + Configuration.SMALL);
 
         double dualResidual = NRMINF.invoke(myWork.x0);
-        double dualScale = Double.isNaN(myWork.cachedDualMagnitude)
-                ? MissingMath.max(NRMINF.invoke(myData.q), NRMINF.invoke(myWork.yA), NRMINF.invoke(myWork.Px))
-                : myWork.cachedDualMagnitude;
+        double dualScale = Double.isNaN(myWork.cachedDualMagnitude) ? this.calculateDualMagnitude(myWork.Px, myWork.yA) : myWork.cachedDualMagnitude;
         dualResidual /= (dualScale + Configuration.SMALL);
 
         double estimate = myWork.baseRho * Math.sqrt(primalResidual / (dualResidual + Configuration.SMALL));
         return Math.min(Math.max(Configuration.RHO_MIN, estimate), Configuration.RHO_MAX);
+    }
+
+    /**
+     * Guesses which constraints are active, when polishing, see {@link #polish(double)}: those whose dual
+     * variable points to a bound, that are violated, or whose slack is (relatively) at most {@code slack} –
+     * at the nearer bound if both would do. Equality constraints are always active.
+     *
+     * @param slack The relative slack
+     * @param Ax    A·x
+     * @param side  Set to -1 for a constraint active at its lower bound, 1 at its upper, 2 for an equality
+     *              constraint and 0 for an inactive one
+     * @param bound Set to the bound of each active constraint
+     * @return The number of active constraints
+     */
+    private int guessActive(final double slack, final double[] Ax, final byte[] side, final double[] bound) {
+
+        int retVal = 0;
+
+        for (int i = 0, m = myData.getRowDim(); i < m; i++) {
+
+            side[i] = 0;
+
+            if (myWork.constraintType[i] < 0) {
+                continue;
+            }
+
+            double l = myData.l[i];
+            double u = myData.u[i];
+
+            boolean finiteL = l > -SCALED_INFINITY;
+            boolean finiteU = u < SCALED_INFINITY;
+
+            if (finiteL && finiteU && l == u) {
+                side[i] = 2;
+                bound[i] = l;
+                retVal++;
+                continue;
+            }
+
+            double slackL = finiteL ? Ax[i] - l : PrimitiveMath.POSITIVE_INFINITY;
+            double slackU = finiteU ? u - Ax[i] : PrimitiveMath.POSITIVE_INFINITY;
+
+            boolean atL = finiteL && (myWork.z[i] - l < -myWork.y[i] || slackL <= slack * (PrimitiveMath.ONE + Math.abs(l)));
+            boolean atU = finiteU && (u - myWork.z[i] < myWork.y[i] || slackU <= slack * (PrimitiveMath.ONE + Math.abs(u)));
+
+            if (atL && atU || myWork.constraintType[i] == 1 && !atL && !atU) {
+                atL = slackL <= slackU;
+                atU = !atL;
+            }
+
+            if (atL) {
+                side[i] = -1;
+                bound[i] = l;
+                retVal++;
+            } else if (atU) {
+                side[i] = 1;
+                bound[i] = u;
+                retVal++;
+            }
+        }
+
+        return retVal;
     }
 
     private void initialiseDual(final Access1D<?> y) {
@@ -1352,16 +1510,7 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
 
         if (!tolerance.isZero(normDeltaY)) {
 
-            double lhs = 0.0;
-            for (int i = 0, m = myData.getRowDim(); i < m; i++) {
-                if (myWork.yd[i] > 0.0) {
-                    lhs += myData.u[i] * myWork.yd[i];
-                } else if (myWork.yd[i] < 0.0) {
-                    lhs += myData.l[i] * myWork.yd[i];
-                }
-            }
-
-            if (lhs < -error) {
+            if (this.calculateSupport(myWork.yd) < -error) {
                 R064CSC.multiply(myWork.ydA, myWork.yd, myData.A);
 
                 return NRMINF.invoke(myWork.ydA) < error;
@@ -1410,7 +1559,7 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
         // 2. Project onto box
         for (int i = 0; i < m; i++) {
             tmp = Configuration.ALPHA * myWork.xz[i + n] + (PrimitiveMath.ONE - Configuration.ALPHA) * myWork.z0[i] + myWork.rho.inverse[i] * myWork.y[i];
-            myWork.z[i] = Math.min(Math.max(myData.l[i], tmp), myData.u[i]);
+            myWork.z[i] = this.project(i, tmp);
         }
 
         // 3. Dual update
@@ -1419,6 +1568,173 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
                     * (Configuration.ALPHA * myWork.xz[i + n] + (PrimitiveMath.ONE - Configuration.ALPHA) * myWork.z0[i] - myWork.z[i]);
             myWork.y[i] += myWork.yd[i];
         }
+    }
+
+    /**
+     * Solution polishing, for when the iterations end without converging – and, within a budget, during the
+     * iterations, see {@link Configuration#POLISH_RATIO} and {@link Configuration#POLISH_EFFORT}. Guesses
+     * which constraints are active at the optimum, see
+     * {@link #guessActive(double, double[], byte[], double[])}, and solves the equality constrained QP they
+     * define. That is done with the KKT factorisation of the iterations, only with other dual weights: one of
+     * the {@link Configuration#POLISH_WEIGHTS} for the active constraints and
+     * {@link Configuration#POLISH_WEIGHT_INACTIVE} for the others. That needs only a numerical
+     * refactorisation, as when ρ is adapted. The right-hand side is that of an iteration from the current x
+     * and y, and the effect of the weights is then removed by iterative refinement, see
+     * {@link #refinePolished(byte[], double[], double[], double[], double[])}. If the active constraints are
+     * linearly dependent, the multipliers are not unique, and may need to be shifted to get the right signs,
+     * see {@link #shiftMultipliers(byte[], double[], double[], double)}.
+     * <p>
+     * Multipliers that still have the wrong sign are set to 0, and if they were wrong by more than the
+     * tolerance those constraints are released – the attempt is repeated without them, at most
+     * {@link Configuration#POLISH_RELEASES} times. Then a new guess is made, for the next of the
+     * {@link Configuration#POLISH_SLACKS}. A guess the same as the previous one is skipped. A solution is
+     * accepted if it is primal and dual feasible, and the duality gap is closed, to the accuracy required for
+     * convergence – then it is optimal. The KKT system is left factorised with the polishing weights, see
+     * {@link #myKKTPolished}.
+     *
+     * @param budget The most {@link #myPolishEffort} may grow to – no factorisation is started that would
+     *               exceed it
+     * @return true if a polished solution was accepted – then it replaces x, z and y
+     */
+    private boolean polish(final double budget) {
+
+        int m = myData.getRowDim();
+        int n = myData.getColDim();
+
+        double[] Ax = new double[m];
+        double[] Px = new double[n];
+        double[] yA = new double[n];
+        double[] x = new double[n];
+        double[] nu = new double[m];
+        double[] rhs = new double[n + m];
+
+        byte[] side = new byte[m];
+        double[] bound = new double[m];
+        ReciprocalPair weights = new ReciprocalPair(m);
+
+        boolean accepted = false;
+
+        attempts: for (double slack : Configuration.POLISH_SLACKS) {
+
+            // A x of the iterate, see checkTermination(boolean) – unchanged until a solution is accepted
+            int nbActive = this.guessActive(slack, myWork.Ax, side, bound);
+
+            if (myPolishGuess == null) {
+                myPolishGuess = new byte[m];
+            } else if (Arrays.equals(side, myPolishGuess)) {
+                continue;
+            }
+            System.arraycopy(side, 0, myPolishGuess, 0, m);
+
+            for (int release = 0; release <= Configuration.POLISH_RELEASES; release++) {
+
+                double weight = PrimitiveMath.NaN;
+                int first = myPolishWeight;
+                for (; myPolishWeight < Configuration.POLISH_WEIGHTS.length; myPolishWeight++) {
+                    if (myPolishEffort + myFactorisationCost > budget) {
+                        if (this.isLogDebug()) {
+                            this.log("Polish with slack {}: {} active, out of budget", slack, nbActive);
+                        }
+                        myPolishGuess = null;
+                        break attempts;
+                    }
+                    double candidate = Configuration.POLISH_WEIGHTS[myPolishWeight];
+                    for (int i = 0; i < m; i++) {
+                        weights.values[i] = side[i] != 0 ? candidate : Configuration.POLISH_WEIGHT_INACTIVE;
+                    }
+                    weights.invert();
+                    if (this.updatePolishWeights(weights)) {
+                        weight = candidate;
+                        break;
+                    }
+                }
+
+                if (Double.isNaN(weight)) {
+                    if (this.isLogDebug()) {
+                        this.log("Polish with slack {}: {} active, factorisation failed", slack, nbActive);
+                    }
+                    myPolishWeight = first;
+                    break attempts;
+                }
+
+                for (int j = 0; j < n; j++) {
+                    rhs[j] = Configuration.SIGMA * myWork.x[j] - myData.q[j];
+                }
+                for (int i = 0; i < m; i++) {
+                    rhs[n + i] = side[i] != 0 ? bound[i] - weights.inverse[i] * myWork.y[i] : PrimitiveMath.ZERO;
+                }
+                this.solvePolished(rhs);
+                System.arraycopy(rhs, 0, x, 0, n);
+                for (int i = 0; i < m; i++) {
+                    nu[i] = side[i] != 0 ? rhs[n + i] : PrimitiveMath.ZERO;
+                }
+
+                this.refinePolished(side, bound, x, nu, rhs);
+
+                R064CSC.multiplySymmetric(Px, myData.P, x);
+                R064CSC.multiply(yA, nu, myData.A);
+                double dualTolerance = Configuration.ACCURACY.error(this.calculateDualMagnitude(Px, yA));
+
+                if (this.shiftMultipliers(side, nu, rhs, dualTolerance)) {
+                    this.refinePolished(side, bound, x, nu, rhs);
+                }
+
+                int nbReleased = 0;
+                for (int i = 0; i < m; i++) {
+                    if (side[i] == -1 && nu[i] > PrimitiveMath.ZERO || side[i] == 1 && nu[i] < PrimitiveMath.ZERO) {
+                        if (Math.abs(nu[i]) > dualTolerance) {
+                            side[i] = 0;
+                            nbReleased++;
+                        }
+                        nu[i] = PrimitiveMath.ZERO;
+                    }
+                }
+
+                double primalResidual = this.clampToBounds(x, Ax);
+                double primalMagnitude = PrimitiveMath.ZERO;
+                for (int i = 0; i < m; i++) {
+                    primalMagnitude = MissingMath.max(primalMagnitude, Math.abs(this.project(i, Ax[i])), Math.abs(Ax[i]));
+                }
+
+                double dualResidual = this.calculateDualResidual(x, nu, Px, yA, rhs);
+
+                double xPx = PrimitiveMath.ZERO;
+                double qx = PrimitiveMath.ZERO;
+                for (int j = 0; j < n; j++) {
+                    xPx += x[j] * Px[j];
+                    qx += myData.q[j] * x[j];
+                }
+
+                double primalObjective = PrimitiveMath.HALF * xPx + qx;
+                double dualObjective = -PrimitiveMath.HALF * xPx - this.calculateSupport(nu);
+                double gap = Math.abs(primalObjective - dualObjective);
+
+                accepted = primalResidual < Configuration.ACCURACY.error(primalMagnitude) && dualResidual < dualTolerance
+                        && gap < Configuration.ACCURACY.error(Math.max(Math.abs(primalObjective), Math.abs(dualObjective)));
+
+                if (this.isLogDebug()) {
+                    this.log("Polish with slack {}: {} active, weight {}, primal residual {}, dual residual {}, gap {}, {} released, accepted {}", slack,
+                            nbActive, weight, primalResidual, dualResidual, gap, nbReleased, accepted);
+                }
+
+                if (accepted) {
+
+                    this.acceptPoint(x, Ax);
+                    System.arraycopy(nu, 0, myWork.y, 0, m);
+                    myWork.cachedPrimalResidual = primalResidual;
+                    myWork.cachedDualResidual = dualResidual;
+
+                    break attempts;
+                }
+
+                if (nbReleased == 0) {
+                    break;
+                }
+                nbActive -= nbReleased;
+            }
+        }
+
+        return accepted;
     }
 
     private void printHeader() {
@@ -1434,6 +1750,175 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
 
         this.printf("%d\t%12.5e\t%12.5e\t%12.5e\t%12.5e\t%12.3f\t%12s", this.countIterations(), this.calculateObjectiveValue(), primalRes, dualRes,
                 work.baseRho, this.getDuration(CalendarDateUnit.MILLIS).measure, state);
+    }
+
+    /**
+     * The projection of a value of a row onto its limits, [l, u].
+     */
+    private double project(final int row, final double value) {
+        return Math.min(Math.max(myData.l[row], value), myData.u[row]);
+    }
+
+    /**
+     * Iterative refinement of a polished solution, see {@link #polish(double)}, against the unregularised KKT
+     * system of the active constraints – with the multipliers of the inactive constraints 0. Stops when a
+     * step no longer reduces either of the residuals by {@link Configuration#POLISH_REFINEMENT_RATE}, or
+     * after {@link Configuration#POLISH_REFINEMENTS} steps. A step does not change the part of the
+     * multipliers that is not unique, see {@link #shiftMultipliers(byte[], double[], double[], double)}.
+     *
+     * @param side  As set by {@link #guessActive(double, double[], byte[], double[])}
+     * @param bound As set by {@link #guessActive(double, double[], byte[], double[])}
+     * @param x     The primal solution, refined in place
+     * @param nu    The multipliers, refined in place
+     * @param rhs   Work array, of length n + m
+     */
+    private void refinePolished(final byte[] side, final double[] bound, final double[] x, final double[] nu, final double[] rhs) {
+
+        int m = myData.getRowDim();
+        int n = myData.getColDim();
+
+        double[] Ax = new double[m];
+        double[] Px = new double[n];
+        double[] yA = new double[n];
+
+        double previousDual = PrimitiveMath.POSITIVE_INFINITY;
+        double previousPrimal = PrimitiveMath.POSITIVE_INFINITY;
+
+        for (int k = 0; k < Configuration.POLISH_REFINEMENTS; k++) {
+
+            double dual = this.calculateDualResidual(x, nu, Px, yA, rhs);
+            for (int j = 0; j < n; j++) {
+                rhs[j] = -rhs[j];
+            }
+
+            R064CSC.multiply(Ax, myData.A, x);
+            double primal = PrimitiveMath.ZERO;
+            for (int i = 0; i < m; i++) {
+                rhs[n + i] = side[i] != 0 ? bound[i] - Ax[i] : PrimitiveMath.ZERO;
+                primal = Math.max(primal, Math.abs(rhs[n + i]));
+            }
+
+            if (dual == PrimitiveMath.ZERO && primal == PrimitiveMath.ZERO
+                    || dual > Configuration.POLISH_REFINEMENT_RATE * previousDual && primal > Configuration.POLISH_REFINEMENT_RATE * previousPrimal) {
+                break;
+            }
+            previousDual = dual;
+            previousPrimal = primal;
+
+            this.solvePolished(rhs);
+
+            for (int j = 0; j < n; j++) {
+                x[j] += rhs[j];
+            }
+            for (int i = 0; i < m; i++) {
+                if (side[i] != 0) {
+                    nu[i] += rhs[n + i];
+                }
+            }
+        }
+    }
+
+    /**
+     * Refactorises the KKT system with ρ, if it is factorised with the dual weights of polishing, see
+     * {@link #myKKTPolished}, and adds the cost to {@link #myPolishEffort}.
+     *
+     * @return {@code true} if the KKT system is factorised for the iterations
+     */
+    private boolean restoreKKT() {
+        if (myKKTPolished) {
+            myKKTPolished = false;
+            myPolishEffort += myFactorisationCost;
+            return myKKT.updateDualWeights(myWork.rho);
+        }
+        return true;
+    }
+
+    /**
+     * When the active constraints, of a polished solution, see {@link #polish(double)}, are linearly
+     * dependent, the multipliers are not unique: any w with A'w = 0, and 0 for the inactive constraints, can
+     * be added. Those from the KKT solve may then have the wrong signs, while others do not. Inverse
+     * iteration, with the factorisation of the polishing system, finds such a w – the regularisation of the
+     * active constraints is then all that is left. It starts from the wrong-signed parts of the multipliers.
+     * The multiples of w that give all multipliers the right signs, by at least the tolerance where w is not
+     * negligible, form an interval. If there is one, the multiple with the smallest magnitude is added.
+     *
+     * @param side      As set by {@link #guessActive(double, double[], byte[], double[])}
+     * @param nu        The multipliers, shifted in place
+     * @param rhs       Work array, of length n + m
+     * @param tolerance How far from 0 a multiplier may be on the wrong side
+     * @return true if the multipliers were shifted
+     */
+    private boolean shiftMultipliers(final byte[] side, final double[] nu, final double[] rhs, final double tolerance) {
+
+        int m = myData.getRowDim();
+        int n = myData.getColDim();
+
+        double[] w = new double[m];
+        boolean wrong = false;
+        for (int i = 0; i < m; i++) {
+            if (side[i] == -1 && nu[i] > tolerance || side[i] == 1 && nu[i] < -tolerance) {
+                w[i] = nu[i];
+                wrong = true;
+            }
+        }
+        if (!wrong) {
+            return false;
+        }
+
+        double norm = NRMINF.invoke(w);
+
+        for (int k = 0; k < Configuration.POLISH_INVERSE_ITERATIONS; k++) {
+
+            Arrays.fill(rhs, 0, n, PrimitiveMath.ZERO);
+            for (int i = 0; i < m; i++) {
+                rhs[n + i] = side[i] != 0 ? w[i] / norm : PrimitiveMath.ZERO;
+            }
+
+            this.solvePolished(rhs);
+
+            for (int i = 0; i < m; i++) {
+                w[i] = side[i] != 0 ? rhs[n + i] : PrimitiveMath.ZERO;
+            }
+
+            norm = NRMINF.invoke(w);
+            if ((norm <= PrimitiveMath.ZERO) || !Double.isFinite(norm)) {
+                return false;
+            }
+        }
+
+        double lower = PrimitiveMath.NEGATIVE_INFINITY;
+        double upper = PrimitiveMath.POSITIVE_INFINITY;
+
+        for (int i = 0; i < m; i++) {
+            if ((side[i] == -1 || side[i] == 1) && !Configuration.ACCURACY.isZero(w[i] / norm)) {
+                double limit = (side[i] * tolerance - nu[i]) / w[i];
+                if (side[i] == -1 == w[i] > PrimitiveMath.ZERO) {
+                    upper = Math.min(upper, limit);
+                } else {
+                    lower = Math.max(lower, limit);
+                }
+            }
+        }
+
+        double shift = lower > PrimitiveMath.ZERO ? lower : upper < PrimitiveMath.ZERO ? upper : PrimitiveMath.ZERO;
+        if ((lower > upper) || shift == PrimitiveMath.ZERO || !Double.isFinite(shift)) {
+            return false;
+        }
+
+        for (int i = 0; i < m; i++) {
+            nu[i] += shift * w[i];
+        }
+
+        return true;
+    }
+
+    /**
+     * Solves with the KKT system factorised for polishing, see {@link #polish(double)}, and adds the cost to
+     * {@link #myPolishEffort}.
+     */
+    private void solvePolished(final double[] rhs) {
+        myPolishEffort += PrimitiveMath.ONE;
+        myKKT.solve(rhs);
     }
 
     /**
@@ -1463,6 +1948,18 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
 
             myWork.resetSolution();
         }
+    }
+
+    /**
+     * Refactorises the KKT system with the dual weights of polishing, see {@link #polish(double)}, and adds
+     * the cost to {@link #myPolishEffort}.
+     *
+     * @return {@code true} if the numerical factorisation succeeds
+     */
+    private boolean updatePolishWeights(final ReciprocalPair weights) {
+        myKKTPolished = true;
+        myPolishEffort += myFactorisationCost;
+        return myKKT.updateDualWeights(weights);
     }
 
     /**
@@ -1517,6 +2014,7 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
         }
 
         if (notifyKKT && (penaltyChanged || constrTypeChanged)) {
+            myKKTPolished = false;
             return myKKT.updateDualWeights(myWork.rho);
         }
 
@@ -1527,6 +2025,11 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
     protected Result doSolve(final Result kickStarter) {
 
         myCachedReducedGradient = null;
+        myPolishGuess = null;
+        myPolishWeight = 0;
+
+        this.restoreKKT();
+        myPolishEffort = PrimitiveMath.ZERO;
 
         if (kickStarter != null && kickStarter.getState().isFeasible()) {
             this.initialisePrimal(kickStarter);
@@ -1558,12 +2061,11 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
             }
 
             int maxIterations = Configuration.maxIterations(myData.getRowDim(), myData.getColDim(), options);
-            int maxIterationsExtended = Configuration.maxIterationsExtended(maxIterations, options);
             int updateInterval = Configuration.updateInterval(maxIterations, options);
 
-            Progress progress = new Progress(maxIterations, maxIterationsExtended, updateInterval);
+            double polishRatio = Configuration.POLISH_RATIO;
 
-            for (int iter = 1; iter <= maxIterationsExtended; iter++) {
+            for (int iter = 1; iter <= maxIterations; iter++) {
                 this.incrementIterationsCount();
 
                 this.performIteration();
@@ -1571,8 +2073,21 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
                 checkTermination = (iter == 1 || (iter % updateInterval == 0));
                 if (checkTermination) {
 
-                    if (this.checkTermination(false) || !this.isIterationAllowed() || !progress.isWorthContinuing(iter, myWork.cachedConvergenceRatio)) {
+                    if (this.checkTermination(false) || !this.isIterationAllowed()) {
                         break;
+                    }
+
+                    double budget = Configuration.POLISH_EFFORT * iter - myFactorisationCost;
+                    if (myWork.cachedConvergenceRatio <= polishRatio && myPolishEffort + myFactorisationCost <= budget) {
+                        polishRatio = myWork.cachedConvergenceRatio / Configuration.POLISH_RATIO_STEP;
+                        if (this.polish(budget)) {
+                            state = State.OPTIMAL;
+                            break;
+                        }
+                        if (!this.restoreKKT()) {
+                            state = State.FAILED;
+                            break;
+                        }
                     }
 
                     if (debug && iter % updateInterval == 0) {
@@ -1588,6 +2103,10 @@ final class AlternatingDirectionSolver extends ConvexSolver implements Updatable
 
             if (!checkTermination) {
                 this.checkTermination(false);
+            }
+
+            if (state == State.APPROXIMATE && this.polish(PrimitiveMath.POSITIVE_INFINITY)) {
+                state = State.OPTIMAL;
             }
 
             if (!state.isFeasible()) {

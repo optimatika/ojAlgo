@@ -25,6 +25,7 @@ import static org.ojalgo.function.constant.PrimitiveMath.*;
 
 import java.math.BigDecimal;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -200,7 +201,9 @@ public final class IntegerSolver extends GenericSolver {
      * {@link #validIntegerCandidate(Optimisation.Result, ModelStrategy)}: 8 significant digits, absolute
      * 0.5e-8 near zero, roughly the accuracy of the LP solutions. The default feasibility context (12 digits)
      * is tighter than that, so a returned solution can carry noise it would not accept; an LP polish of the
-     * continuous part would remove it.
+     * continuous part would remove it. Also the tolerance with which, if
+     * {@link Optimisation.Options#validate}, the node LP solutions are validated: a node whose solution fails
+     * that is pruned as infeasible.
      */
     private static final NumberContext CANDIDATE_FEASIBILITY = NumberContext.of(8);
     /**
@@ -339,6 +342,18 @@ public final class IntegerSolver extends GenericSolver {
         }
         Optimisation.Result integerResult = new Optimisation.Result(Optimisation.State.FEASIBLE, probeValue, candidate);
         this.markInteger(rootNode, integerResult, myStrategy);
+    }
+
+    /**
+     * Adds the cuts, of the root node, to the integer model, so that all nodes (created from it later) have
+     * them. The propagator does not propagate them.
+     */
+    private void addToAllNodes(final Collection<Expression> cuts) {
+        for (Expression cut : cuts) {
+            Expression constraint = myIntegerModel.addExpression(cut.getName());
+            cut.addTo(constraint, BigDecimal.ONE);
+            constraint.lower(cut.getLowerLimit()).upper(cut.getUpperLimit());
+        }
     }
 
     /**
@@ -665,6 +680,8 @@ public final class IntegerSolver extends GenericSolver {
                     rootResult = rootSolver.solve(null);
                 }
             }
+
+            this.addToAllNodes(rootSolver.getCuts());
 
             return this.compute(rootNode, rootSolver, rootPrinter, myStrategy, myPropagator);
 
@@ -1170,7 +1187,7 @@ public final class IntegerSolver extends GenericSolver {
                     nodePrinter.println("Node solved to optimality!");
                 }
 
-                if (options.validate && !nodeSolver.validate(nodeResult, nodePrinter)) {
+                if (options.validate && !nodeSolver.validate(nodeResult, CANDIDATE_FEASIBILITY, nodePrinter)) {
                     // This should not be possible. There is a bug somewhere.
                     if (nodePrinter != null) {
                         nodePrinter.println("Node solution marked as OPTIMAL, but is actually INVALID/INFEASIBLE/FAILED. Stop this branch!");

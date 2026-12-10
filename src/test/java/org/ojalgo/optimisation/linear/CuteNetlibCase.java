@@ -40,6 +40,9 @@ import org.ojalgo.type.context.NumberContext;
  * the constraint matrix size and non-zero count from the netlib README's PROBLEM SUMMARY TABLE, any
  * variable-bound or constraint-range markers (B/R/BR), the bound types declared in the SIF (UP/LO/FX/FR), and
  * the published optimal value.
+ * <p>
+ * The optimal values are compared at 8 significant digits, and the solutions validated at 6 decimals, unless
+ * a test's javadoc says otherwise, and why.
  * <ul>
  * <li>{@code @Tag("slow")} — solves but takes too long to run as a default unit test.
  * <li>{@code @Tag("unstable")} — either doesn't solve at all or solves but the answer differs from
@@ -51,7 +54,10 @@ import org.ojalgo.type.context.NumberContext;
 @Execution(ExecutionMode.SAME_THREAD)
 public class CuteNetlibCase extends OptimisationLinearTests implements ModelFileTest {
 
-    private static final NumberContext ACCURACY = NumberContext.of(6, 4);
+    /**
+     * The default: the optimal value compared at 8 significant digits, the solution validated at 6 decimals.
+     */
+    private static final NumberContext ACCURACY = NumberContext.of(8, 6);
 
     private static void doTest(final String name, final String expMinValString, final String expMaxValString, final NumberContext accuracy) {
 
@@ -370,7 +376,6 @@ public class CuteNetlibCase extends OptimisationLinearTests implements ModelFile
      * </ul>
      */
     @Test
-    @Tag("slow")
     public void testD2Q06C() {
         CuteNetlibCase.doTest("D2Q06C.SIF", "122784.21081418857", null, ACCURACY);
     }
@@ -704,7 +709,6 @@ public class CuteNetlibCase extends OptimisationLinearTests implements ModelFile
      * </ul>
      */
     @Test
-    @Tag("slow")
     public void testPILOT() {
         CuteNetlibCase.doTest("PILOT.SIF", "-557.4897292730852", "-422.4724550733185", ACCURACY);
     }
@@ -729,8 +733,6 @@ public class CuteNetlibCase extends OptimisationLinearTests implements ModelFile
      * </ul>
      */
     @Test
-    @Tag("slow")
-    @Tag("unstable")
     public void testPILOT_WE() {
         CuteNetlibCase.doTest("PILOT-WE.SIF", "-2720107.5328449034", "20770.464669007524", ACCURACY);
     }
@@ -755,7 +757,6 @@ public class CuteNetlibCase extends OptimisationLinearTests implements ModelFile
      * </ul>
      */
     @Test
-    @Tag("slow")
     public void testPILOT87() {
         CuteNetlibCase.doTest("PILOT87.SIF", "301.7103473330999", null, ACCURACY);
     }
@@ -780,7 +781,7 @@ public class CuteNetlibCase extends OptimisationLinearTests implements ModelFile
      * </ul>
      */
     @Test
-    @Tag("unstable")
+    @Tag("slow")
     public void testQAP12() {
         CuteNetlibCase.doTest("QAP12.SIF", "522.8943505591718", "1104.1482908677572", ACCURACY);
     }
@@ -1008,11 +1009,14 @@ public class CuteNetlibCase extends OptimisationLinearTests implements ModelFile
      * SHARE1B — 118 rows × 225 columns, 1182 non-zeros.
      * <ul>
      * <li>Optimal value: -7.6589318579E+04.
+     * <li>Validated at 6 significant digits, not 8. Some rows have a right hand side of 1E-4 but terms that
+     * sum to about 1E6. The residual, up to 2E-10, is round-off relative to the terms, but 2E-6 relative to
+     * the right hand side, and that is what the validation compares it to.
      * </ul>
      */
     @Test
     public void testSHARE1B() {
-        CuteNetlibCase.doTest("SHARE1B.SIF", "-76589.31857918584", "74562.53714565346", ACCURACY.withPrecision(3));
+        CuteNetlibCase.doTest("SHARE1B.SIF", "-76589.31857918584", "74562.53714565346", NumberContext.of(6, 6));
     }
 
     /**

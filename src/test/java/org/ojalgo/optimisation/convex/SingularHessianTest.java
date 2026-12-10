@@ -28,6 +28,7 @@ import org.ojalgo.TestUtils;
 import org.ojalgo.optimisation.Expression;
 import org.ojalgo.optimisation.ExpressionsBasedModel;
 import org.ojalgo.optimisation.ExpressionsBasedModel.Integration;
+import org.ojalgo.optimisation.ModelFileTest;
 import org.ojalgo.optimisation.Optimisation;
 import org.ojalgo.optimisation.Optimisation.State;
 import org.ojalgo.optimisation.Variable;
@@ -264,6 +265,23 @@ public class SingularHessianTest extends OptimisationConvexTests {
             TestUtils.assertStateNotLessThanOptimal(result);
             TestUtils.assertEquals(-1.0, result.getReducedGradient().map(Supplier::get).get().doubleValue(1), accuracy);
         }
+    }
+
+    /**
+     * Maros-Meszaros QSHARE1B (optimal value 720078.32). [Q] is singular – 18 of the 225 variables have
+     * quadratic terms – and the solution is large, up to 9E5. Then the patch decides which vertex is optimal,
+     * and a single proximal point step (re-solve) only moved part of the way to the optimum of the original
+     * problem. That was reported as OPTIMAL with value 725947.
+     */
+    @Test
+    public void testPatchBiasMovesVertex() {
+
+        ExpressionsBasedModel model = ModelFileTest.makeModel("marosmeszaros", "QSHARE1B.SIF", false);
+
+        Optimisation.Result result = model.minimise();
+
+        TestUtils.assertStateNotLessThanOptimal(result);
+        TestUtils.assertEquals(720078.32, result.getValue(), NumberContext.of(6));
     }
 
     @Test

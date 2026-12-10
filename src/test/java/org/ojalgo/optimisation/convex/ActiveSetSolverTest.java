@@ -27,6 +27,7 @@ import org.ojalgo.array.ArrayR064;
 import org.ojalgo.optimisation.Expression;
 import org.ojalgo.optimisation.ExpressionsBasedModel;
 import org.ojalgo.optimisation.ExpressionsBasedModel.Integration;
+import org.ojalgo.optimisation.ModelFileTest;
 import org.ojalgo.optimisation.Optimisation;
 import org.ojalgo.optimisation.Variable;
 import org.ojalgo.type.context.NumberContext;
@@ -34,6 +35,24 @@ import org.ojalgo.type.context.NumberContext;
 public class ActiveSetSolverTest extends OptimisationConvexTests {
 
     private static final NumberContext ACCURACY = NumberContext.of(7);
+
+    /**
+     * Maros-Meszaros QSCORPIO (optimal value 1880.5096) with the plain, sparse, active set solver. Its
+     * iterative Schur complement solver converges also when the active constraints are linearly dependent, so
+     * dependent constraints were not rejected. They were included at the start – the LP vertex is degenerate
+     * – and when blocking with noise-level slack changes. The working set filled up with redundant rows, a
+     * necessary constraint could not be included, and the result was FEASIBLE with value 1968.9.
+     */
+    @Test
+    public void testDependentActiveConstraintsSparse() {
+
+        ExpressionsBasedModel model = ModelFileTest.makeModel("marosmeszaros", "QSCORPIO.SIF", false).simplify();
+
+        Optimisation.Result result = model.minimise(ConfiguredIntegration.ASET_PLAIN_S);
+
+        TestUtils.assertStateNotLessThanOptimal(result);
+        TestUtils.assertEquals(1880.5096, result.getValue(), ACCURACY);
+    }
 
     /**
      * min 1/2 (x0<sup>2</sup> + x1<sup>2</sup> + x2<sup>2</sup>) - x0 - x1 - x2, with x0 + x1 + x2 = 1 (or <=
@@ -75,6 +94,25 @@ public class ActiveSetSolverTest extends OptimisationConvexTests {
                 }
             }
         }
+    }
+
+    /**
+     * Maros-Meszaros QSHARE1B (optimal value 720078.32) with the plain, dense, active set solver. The
+     * solution elements range from 1E-4 to 9E5. The ratio test compared a slack to the row norm times the
+     * largest solution element, so constraints were considered at their boundary, and included, when violated
+     * by 1E-4 or still several units away. Then the steps back to the active constraints were blocked by
+     * constraints linearly dependent on them – the step was not taken and the result was FEASIBLE with value
+     * 722070.
+     */
+    @Test
+    public void testSlackComparedToRowTerms() {
+
+        ExpressionsBasedModel model = ModelFileTest.makeModel("marosmeszaros", "QSHARE1B.SIF", false);
+
+        Optimisation.Result result = model.minimise(ConfiguredIntegration.ASET_PLAIN_D);
+
+        TestUtils.assertStateNotLessThanOptimal(result);
+        TestUtils.assertEquals(720078.32, result.getValue(), NumberContext.of(6));
     }
 
     /**

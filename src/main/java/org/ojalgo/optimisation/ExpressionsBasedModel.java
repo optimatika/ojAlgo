@@ -909,6 +909,12 @@ public final class ExpressionsBasedModel implements Optimisation.Model {
          */
         PRIMAL_OR_DUAL_LP,
         /**
+         * Set by {@link IntermediateSolver} while it generates a solver that will be given bounds the model
+         * does not have, see {@link IntermediateSolver#update(int, double, double)}. The solver must accept
+         * those, so an integration must not reduce the model based on its variables' bounds.
+         */
+        SOLVER_ONLY_BOUNDS,
+        /**
          * Something temporary or experimental that does not yet have a specific constant.
          */
         TEMPORARY;

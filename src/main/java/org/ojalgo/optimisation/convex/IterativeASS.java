@@ -24,6 +24,7 @@ package org.ojalgo.optimisation.convex;
 import static org.ojalgo.function.constant.PrimitiveMath.*;
 
 import java.util.Arrays;
+import java.util.List;
 
 import org.ojalgo.array.ArrayR064;
 import org.ojalgo.array.BasicArray;
@@ -75,9 +76,16 @@ final class IterativeASS extends ActiveSetSolver {
 
         @Override
         public double resolve(final PhysicalStore<Double> solution) {
-            // In exact arithmetic CG converges in (at most) as many iterations as there are rows
-            this.getDelegate().configurator().iterations(CG_ITERATIONS_OFFSET + CG_ITERATIONS_FACTOR * IterativeASS.this.countIterationConstraints());
+            this.limitIterations(IterativeASS.this.countIterationConstraints());
             return super.resolve(solution);
+        }
+
+        /**
+         * See {@link IterativeASS#CG_ITERATIONS_FACTOR}. In exact arithmetic CG converges in (at most) as
+         * many iterations as there are rows.
+         */
+        private void limitIterations(final int nbRows) {
+            this.getDelegate().configurator().iterations(CG_ITERATIONS_OFFSET + CG_ITERATIONS_FACTOR * nbRows);
         }
 
         void add(final int j, final Access1D<Double> column, final double rhs) {
@@ -120,6 +128,37 @@ final class IterativeASS extends ActiveSetSolver {
 
         double[] getRHS() {
             return this.equations().mapToDouble(Equation::getRHS).toArray();
+        }
+
+        /**
+         * Solves the system for another RHS, from a zero initial guess. The system's own RHS is restored.
+         *
+         * @param rhs      Indexed as the solution (the full dimension), only the active rows are used
+         * @param solution Preallocated, the solution
+         * @return The relative error
+         */
+        double resolveFor(final Access1D<Double> rhs, final PhysicalStore<Double> solution) {
+
+            List<Equation> rows = this.equations().toList();
+            int nbRows = rows.size();
+
+            double[] original = new double[nbRows];
+            R064Store replacement = R064Store.FACTORY.make(nbRows, 1);
+            for (int k = 0; k < nbRows; k++) {
+                Equation row = rows.get(k);
+                original[k] = row.getRHS();
+                replacement.set(k, rhs.doubleValue(row.index));
+            }
+
+            solution.fillAll(ZERO);
+            this.limitIterations(nbRows);
+            double relativeError = this.resolve(solution, replacement);
+
+            for (int k = 0; k < nbRows; k++) {
+                rows.get(k).setRHS(original[k]);
+            }
+
+            return relativeError;
         }
 
         void remove(final int i) {
@@ -169,6 +208,14 @@ final class IterativeASS extends ActiveSetSolver {
 
     private final PhysicalStore<Double> myColumnInvQAt;
     /**
+     * Work vectors for {@link #refine(PhysicalStore)}: of the full (Schur complement) dimension, and of the
+     * number of variables.
+     */
+    private final PhysicalStore<Double> myRefinementL;
+    private final PhysicalStore<Double> myRefinementResidual;
+    private final PhysicalStore<Double> myRefinementX;
+    private final PhysicalStore<Double> myRefinementY;
+    /**
      * Equation system solver corresponding to the (negated) Schur complement. Used to solve for the Lagrange
      * multipliers.
      */
@@ -180,6 +227,12 @@ final class IterativeASS extends ActiveSetSolver {
 
         myS = new SchurComplementSolver();
         myColumnInvQAt = MATRIX_FACTORY.make(this.countVariables(), 1);
+
+        int fullDim = this.countEqualityConstraints() + this.countInequalityConstraints();
+        myRefinementL = MATRIX_FACTORY.make(fullDim, 1);
+        myRefinementResidual = MATRIX_FACTORY.make(fullDim, 1);
+        myRefinementX = MATRIX_FACTORY.make(this.countVariables(), 1);
+        myRefinementY = MATRIX_FACTORY.make(this.countVariables(), 1);
     }
 
     @Override
@@ -240,6 +293,8 @@ final class IterativeASS extends ActiveSetSolver {
                     ElementsSupplier<Double> rhsX = this.getIterationL(incl).premultiply(this.getIterationA().transpose()).onMatching(this.getIterationC(),
                             SUBTRACT);
                     this.getSolutionQ(rhsX, iterX);
+
+                    this.refine(iterX);
                 }
             }
         }
@@ -267,6 +322,86 @@ final class IterativeASS extends ActiveSetSolver {
         this.handleIterationResults(solved, iterX, incl, excl);
     }
 
+    /**
+     * The residual, [A][X] - [B], of the working set (equality and included inequality) constraints.
+     *
+     * @param solution The variables, [X]
+     * @param residual Indexed as the Schur complement (the full dimension), only the active rows are set
+     * @return The largest absolute residual
+     */
+    private double calculateResidual(final Access1D<Double> solution, final PhysicalStore<Double> residual) {
+
+        int nbEqus = this.countEqualityConstraints();
+        int[] incl = this.getIncluded();
+
+        double largest = ZERO;
+
+        for (int k = 0, limit = nbEqus + incl.length; k < limit; k++) {
+            int key = k < nbEqus ? k : nbEqus + incl[k - nbEqus];
+            double value = this.getRow(key).dot(solution) - this.getB(key);
+            residual.set(key, value);
+            largest = Math.max(largest, Math.abs(value));
+        }
+
+        return largest;
+    }
+
+    /**
+     * One step of iterative refinement of the working set solution. The multipliers, [L], solve the Schur
+     * complement system to (almost) full precision, but [X] = [Q]<sup>-1</sup>([C] - [A]<sup>T</sup>[L]) is
+     * calculated from them by subtracting terms much larger than the result. [X] can miss the working set
+     * constraints by many orders of magnitude more than the precision of [L] would suggest. Then the
+     * constraints that are linear combinations of the working set don't keep their slack along the step, they
+     * block it and are included, until the working set is full of dependent constraints. With [R] = [A][X] -
+     * [B] the correction is [D] = [S]<sup>-1</sup>[R], [L] += [D] and [X] -=
+     * [Q]<sup>-1</sup>[A]<sup>T</sup>[D] – calculated from the (small) residual, so without the large terms.
+     * [D] need not be precise: the corrected residual is the relative error of the solve times [R], so any
+     * relative error less than 1 is an improvement.
+     * <p>
+     * It is only done when the numerical noise in the step (the largest change of an active constraint)
+     * exceeds the cap the ratio test puts on it, see {@link ActiveSetSolver#noiseCap(Access1D)}. Smaller
+     * noise is filtered by the ratio test.
+     */
+    private void refine(final PhysicalStore<Double> solution) {
+
+        myRefinementY.fillMatching(solution);
+        myRefinementY.modifyMatching(SUBTRACT, this.getSolutionX());
+        if (!(this.estimateNoise(myRefinementY) > ActiveSetSolver.noiseCap(myRefinementY))) {
+            return;
+        }
+
+        double before = this.calculateResidual(solution, myRefinementResidual);
+        if (before == ZERO) {
+            return;
+        }
+
+        double relativeError = myS.resolveFor(myRefinementResidual, myRefinementL);
+        if (!(relativeError < ONE)) {
+            if (this.isLogProgress()) {
+                this.log("Refinement not converged {} for residual {}", relativeError, before);
+            }
+            return;
+        }
+
+        int nbEqus = this.countEqualityConstraints();
+        int[] incl = this.getIncluded();
+        PhysicalStore<Double> mtrxL = this.getSolutionL();
+
+        myRefinementX.fillAll(ZERO);
+        for (int k = 0, limit = nbEqus + incl.length; k < limit; k++) {
+            int key = k < nbEqus ? k : nbEqus + incl[k - nbEqus];
+            double correction = myRefinementL.doubleValue(key);
+            this.getRow(key).axpy(correction, myRefinementX);
+            mtrxL.add(key, correction);
+        }
+
+        solution.modifyMatching(SUBTRACT, this.getSolutionQ(myRefinementX, myRefinementY));
+
+        if (this.isLogProgress()) {
+            this.log("Refinement residual {} -> {}", before, this.calculateResidual(solution, myRefinementResidual));
+        }
+    }
+
     void addConstraint(final int constrIndex, final SparseArray<Double> constrBody, final double constrRHS) {
 
         MatrixStore<Double> body = this.getSolutionQ(Access2D.newPrimitiveColumnCollectable(constrBody), myColumnInvQAt);
@@ -274,6 +409,20 @@ final class IterativeASS extends ActiveSetSolver {
         double rhs = constrBody.dot(this.getInvQC()) - constrRHS;
 
         myS.add(constrIndex, body, rhs);
+    }
+
+    /**
+     * None. The iterative Schur complement solver converges also when the active constraints are linearly
+     * dependent – the system is singular but consistent – so dependent constraints are not rejected when
+     * included, as they are by {@link DirectASS}, where the Cholesky decomposition fails. At a degenerate
+     * initial solution, such as an LP vertex, many of the zero slack constraints are dependent. Included all
+     * at once they fill the working set with redundant rows, until a necessary constraint can't be included
+     * without exceeding the number of variables. Included one at a time, when they block a step, a constraint
+     * dependent on the working set is not included – its slack does not change.
+     */
+    @Override
+    int countInitiallyIncluded() {
+        return 0;
     }
 
     @Override

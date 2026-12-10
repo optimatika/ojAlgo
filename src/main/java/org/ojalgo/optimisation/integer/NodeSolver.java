@@ -28,6 +28,8 @@ import java.math.MathContext;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -48,6 +50,7 @@ import org.ojalgo.optimisation.Variable;
 import org.ojalgo.optimisation.integer.IntegerStrategy.CutConfiguration;
 import org.ojalgo.optimisation.integer.IntegerStrategy.CutType;
 import org.ojalgo.optimisation.integer.NodeSolver.CutRound;
+import org.ojalgo.structure.Access1D;
 import org.ojalgo.structure.Structure1D.IntIndex;
 import org.ojalgo.type.context.NumberContext;
 import org.ojalgo.type.keyvalue.EntryPair;
@@ -562,6 +565,20 @@ public final class NodeSolver extends IntermediateSolver {
         }
 
         /**
+         * For separators that can bound the number of elements of a candidate cheaply before building it:
+         * true (and the candidate counted as attempted and rejected for density) if the lower bound exceeds
+         * the maximum, so that {@link #accept(CutRound, Expression)} would certainly reject the built cut.
+         */
+        final boolean isTooDense(final int minElements) {
+            if (minElements > myMaxElements) {
+                myAttempted++;
+                myRejectedDensity++;
+                return true;
+            }
+            return false;
+        }
+
+        /**
          * For separators that can estimate the efficacy of a candidate cheaply before building it: true (and
          * the candidate counted as attempted and rejected) if the estimate is below the minimum.
          */
@@ -623,6 +640,10 @@ public final class NodeSolver extends IntermediateSolver {
     }
 
     private boolean myCutRoundDone = false;
+    /**
+     * The cuts added by {@link #generateCuts(ModelStrategy, CutStatistics, boolean)}, see {@link #getCuts()}
+     */
+    private Collection<Expression> myCuts = Collections.emptyList();
     private Boolean myInPlaceBoundUpdateSafe = null;
     private boolean myReducedGradientProvided = true;
 
@@ -640,8 +661,11 @@ public final class NodeSolver extends IntermediateSolver {
      * times as many, as long as each round improves the bound. A round calls every enabled separator once
      * (except, at other nodes than the root, those that are {@link Separator#isRootOnly()}) and, if any cut
      * was added, re-solves the relaxation; rounds stop when a round adds no cuts or the relaxation is no
-     * longer solved to optimality. If it's not infeasible either, it could not be solved with the cuts of
-     * that round, and they are removed again. Called at most once per dive, see {@link #isCutRoundDone()}.
+     * longer solved to optimality. The cuts are added to the solver in place, if it can (see
+     * {@link #addConstraints(java.util.Collection)}), and the re-solve continues from the previous basis.
+     * Otherwise, or if a cut of an earlier round was replaced, the solver is regenerated from the model. If
+     * it's not infeasible either, it could not be solved with the cuts of that round, and they are removed
+     * again. Called at most once per dive, see {@link #isCutRoundDone()}.
      *
      * @param statistics Where to record what the separators did
      * @param root       Whether this is the root node
@@ -665,7 +689,7 @@ public final class NodeSolver extends IntermediateSolver {
 
         for (int round = 0; round < limit && (improved || round < configuration.iterations) && this.isSolved(); round++) {
 
-            // The re-solve at the end of a round regenerates the solver, so it is looked up per round
+            // The re-solve at the end of a round may regenerate the solver, so it is looked up per round
             CutRound cutRound = new CutRound(model, this.getUpdatableSolver(), result, configuration, accepted, statistics);
             Set<String> earlier = accepted.values().stream().map(Expression::getName).collect(Collectors.toSet());
 
@@ -697,18 +721,28 @@ public final class NodeSolver extends IntermediateSolver {
 
             myCutRoundDone = true;
 
+            List<Expression> added = new ArrayList<>();
+            for (Expression cut : accepted.values()) {
+                if (!earlier.contains(cut.getName())) {
+                    added.add(cut);
+                }
+            }
+            // A cut of an earlier round was replaced by a tighter one, and is no longer in the model
+            boolean replaced = accepted.size() - added.size() < earlier.size();
+
             long started = System.nanoTime();
-            this.reset();
+            if (replaced || !this.addConstraints(added)) {
+                this.reset();
+            }
             retVal = result = this.getResult();
             long resolveNanos = System.nanoTime() - started;
 
             if (!result.getState().isOptimal()) {
                 if (result.getState() != State.INFEASIBLE) {
-                    for (Expression cut : accepted.values()) {
-                        if (!earlier.contains(cut.getName())) {
-                            model.removeExpression(cut.getName());
-                        }
+                    for (Expression cut : added) {
+                        model.removeExpression(cut.getName());
                     }
+                    accepted.values().removeIf(cut -> !earlier.contains(cut.getName()));
                     this.reset();
                     retVal = this.getResult();
                 }
@@ -720,7 +754,17 @@ public final class NodeSolver extends IntermediateSolver {
             improved = Math.abs(result.getValue() - valueBefore) > ModelStrategy.CUT_IMPROVEMENT * Math.max(PrimitiveMath.ONE, Math.abs(valueBefore));
         }
 
+        myCuts = accepted.values();
+
         return retVal;
+    }
+
+    /**
+     * The cuts that {@link #generateCuts(ModelStrategy, CutStatistics, boolean)} added to the model, and that
+     * are still there.
+     */
+    Collection<Expression> getCuts() {
+        return myCuts;
     }
 
     /**
@@ -774,6 +818,14 @@ public final class NodeSolver extends IntermediateSolver {
      */
     boolean isInSolver(final int globalModelIndex) {
         return this.getIndexInSolver(globalModelIndex) >= 0;
+    }
+
+    /**
+     * Validate the solution against the node model, with the given context rather than the model's own
+     * {@link Optimisation.Options#feasibility}.
+     */
+    boolean validate(final Access1D<BigDecimal> solution, final NumberContext context, final BasicLogger appender) {
+        return this.getModel().validate(solution, context, appender);
     }
 
 }

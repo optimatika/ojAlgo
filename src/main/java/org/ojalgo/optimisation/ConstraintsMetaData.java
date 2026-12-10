@@ -22,6 +22,7 @@
 package org.ojalgo.optimisation;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 
@@ -183,6 +184,25 @@ public final class ConstraintsMetaData implements Structure1D {
     @Override
     public int size() {
         return mySize;
+    }
+
+    /**
+     * A copy with room for more constraints, after these, to be set with
+     * {@link #setEntry(int, ModelEntity, ConstraintType, boolean, boolean)} – for rows added after the solver
+     * was built (see {@link UpdatableSolver#addConstraints(java.util.Collection)}), or rows that the solver
+     * does not have but reports multipliers for. This instance is left unchanged, as results already returned
+     * may refer to it.
+     */
+    public ConstraintsMetaData withAdditional(final int nbConstraints) {
+
+        int size = mySize + nbConstraints;
+
+        ConstraintsMetaData retVal = new ConstraintsMetaData(size, myDefinitions != null ? Arrays.copyOf(myDefinitions, size) : null,
+                (BitSet) myNegated.clone());
+        retVal.myAdjusted.or(myAdjusted);
+        retVal.myMultiplierScale = myMultiplierScale;
+        retVal.mySignedRows = mySignedRows;
+        return retVal;
     }
 
     /**

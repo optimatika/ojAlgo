@@ -42,6 +42,20 @@ import org.ojalgo.optimisation.linear.LinearSolver;
 public interface UpdatableSolver extends Optimisation.Solver {
 
     /**
+     * Add constraints, already added to the model this solver was built from, to the solver as well – the
+     * cuts of a cut round. They may refer to model variables that are not in the solver (fixed when it was
+     * built). All or nothing: if any can't be added, none is.
+     * <p>
+     * The next solve continues from where the last one ended.
+     *
+     * @param constraints linear constraints of the model, with limits
+     * @return {@code true} if successfully applied
+     */
+    default boolean addConstraints(final Collection<Expression> constraints) {
+        return false;
+    }
+
+    /**
      * Fix a solver variable to a single value (sets both lower and upper bound).
      *
      * @param index solver-internal variable index (as defined by {@link EntityMap})

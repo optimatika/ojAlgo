@@ -138,11 +138,6 @@ final class DirectASS extends ActiveSetSolver {
         myInCholesky.clear();
     }
 
-    private double getB(final int key) {
-        int nbEqus = this.countEqualityConstraints();
-        return key < nbEqus ? this.getMatrixBE().doubleValue(key) : this.getMatrixBI(key - nbEqus);
-    }
-
     private int getCholeskySize() {
         return myCholesky.isComputed() ? myCholesky.getRowDim() : 0;
     }
@@ -164,11 +159,6 @@ final class DirectASS extends ActiveSetSolver {
             myInvQAI[row] = this.solveQ(this.getMatrixAI(row));
         }
         return myInvQAI[row];
-    }
-
-    private SparseArray<Double> getRow(final int key) {
-        int nbEqus = this.countEqualityConstraints();
-        return key < nbEqus ? this.getMatrixAE(key) : this.getMatrixAI(key - nbEqus);
     }
 
     private double[] solveQ(final SparseArray<Double> row) {

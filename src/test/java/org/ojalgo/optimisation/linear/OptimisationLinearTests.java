@@ -24,7 +24,16 @@ package org.ojalgo.optimisation.linear;
 import java.util.List;
 import java.util.function.Function;
 
+import org.ojalgo.equation.Equation;
+import org.ojalgo.optimisation.Expression;
 import org.ojalgo.optimisation.ExpressionsBasedModel;
+import org.ojalgo.optimisation.ExpressionsBasedModel.EntityMap;
+import org.ojalgo.optimisation.ModelEntity;
+import org.ojalgo.optimisation.Optimisation;
+import org.ojalgo.optimisation.Optimisation.ConstraintType;
+import org.ojalgo.structure.Structure1D.IntIndex;
+import org.ojalgo.type.keyvalue.EntryPair;
+import org.ojalgo.type.keyvalue.EntryPair.KeyedPrimitive;
 import org.ojalgo.type.keyvalue.KeyValue;
 
 abstract class OptimisationLinearTests {
@@ -61,6 +70,72 @@ abstract class OptimisationLinearTests {
     static final List<Function<LinearStructure, SimplexStore>> STORE_FACTORIES = List.of(RevisedStore::new, DenseTableau::new, SparseTableau::new);
 
     static final List<Function<LinearStructure, SimplexTableau>> TABLEAU_FACTORIES = List.of(DenseTableau::new, SparseTableau::new);
+
+    /**
+     * The sum of the dual values reported with the constraint (a two-sided constraint may be reported as two
+     * rows, its lower and its upper limit).
+     */
+    static double getDualValue(final Optimisation.Result result, final ModelEntity<?> constraint) {
+        double retVal = 0.0;
+        for (KeyedPrimitive<EntryPair<ModelEntity<?>, ConstraintType>> dual : result.getDualValues()) {
+            if (dual.getKey().left() == constraint) {
+                retVal += dual.doubleValue();
+            }
+        }
+        return retVal;
+    }
+
+    /**
+     * The sum of the dual values reported with the constraint, by name.
+     */
+    static double getDualValue(final Optimisation.Result result, final String name) {
+        double retVal = 0.0;
+        for (KeyedPrimitive<EntryPair<ModelEntity<?>, ConstraintType>> dual : result.getDualValues()) {
+            if (dual.getKey().left().getName().equals(name)) {
+                retVal += dual.doubleValue();
+            }
+        }
+        return retVal;
+    }
+
+    /**
+     * A cut (candidate) of a model with two variables, x and y, in model space: the coefficients on x and y
+     * followed by the limit. The slack of an upper limit, or a two-sided row, is u − a·x, and that of a lower
+     * limit a·x − l, as the GMI separator converts them.
+     */
+    static double[] toModelSpace(final Equation cut, final EntityMap map) {
+
+        int nbModelVars = map.countModelVariables();
+
+        double[] retVal = new double[3];
+        retVal[2] = cut.getRHS();
+
+        for (int j = 0; j < nbModelVars; j++) {
+            retVal[map.indexOf(j)] += cut.doubleValue(j);
+        }
+
+        for (int j = 0; j < map.countSlackVariables(); j++) {
+            double coefficient = cut.doubleValue(nbModelVars + j);
+            if (coefficient != 0.0) {
+                EntryPair<ModelEntity<?>, ConstraintType> slack = map.getSlack(j);
+                Expression row = (Expression) slack.left();
+                double factor = map.isSlackAdjusted(j) ? coefficient * row.getAdjustmentFactor() : coefficient;
+                if (slack.right() == ConstraintType.LOWER) {
+                    for (IntIndex key : row.getLinearKeySet()) {
+                        retVal[key.index] += factor * row.doubleValue(key, false);
+                    }
+                    retVal[2] += factor * row.getLowerLimit().doubleValue();
+                } else {
+                    for (IntIndex key : row.getLinearKeySet()) {
+                        retVal[key.index] -= factor * row.doubleValue(key, false);
+                    }
+                    retVal[2] -= factor * row.getUpperLimit().doubleValue();
+                }
+            }
+        }
+
+        return retVal;
+    }
 
     protected List<ExpressionsBasedModel.Integration<?>> integrations() {
         return List.of(INTEGRATIONS.stream().map(KeyValue::getValue).toArray(ExpressionsBasedModel.Integration<?>[]::new));

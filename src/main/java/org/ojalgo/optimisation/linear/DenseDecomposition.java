@@ -65,7 +65,7 @@ final class DenseDecomposition implements BasisRepresentation {
 
     @Override
     public void reset(final R064CSC matrix, final int[] included) {
-        myDense.decompose(matrix.columns(included));
+        myDense.decompose(BasisRepresentation.basis(matrix, included));
         myUpdateCounter = 0;
     }
 
@@ -88,7 +88,7 @@ final class DenseDecomposition implements BasisRepresentation {
     }
 
     private boolean doUpdate(final R064CSC matrix, final int exitIndex, final int enterColumn) {
-        matrix.supplyTo(enterColumn, myWork.data);
+        BasisRepresentation.supplyColumn(matrix, enterColumn, myWork.data);
         return myDense.updateColumn(exitIndex, myWork);
     }
 

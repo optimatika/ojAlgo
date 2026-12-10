@@ -128,6 +128,11 @@ abstract class BasePrimitiveSolver extends ConvexSolver implements UpdatableSolv
      * size of the gradient terms.
      */
     private static final NumberContext BIAS = NumberContext.of(7);
+    /**
+     * The maximum number of proximal point steps to correct the error caused by patching [Q], see
+     * {@link #correctBias()}. Each step typically reduces the error by an order of magnitude.
+     */
+    private static final int BIAS_STEPS = 10;
     private static final String Q_NOT_POSITIVE_SEMIDEFINITE = "Q not positive semidefinite!";
     private static final String Q_NOT_SYMMETRIC = "Q not symmetric!";
 
@@ -145,7 +150,7 @@ abstract class BasePrimitiveSolver extends ConvexSolver implements UpdatableSolv
      * basis is dense, and that limits the size of the problems it's applied to.
      */
     static boolean isProjectionPreferred(final int nbVars, final int nbEqus) {
-        return nbVars >= 80 && nbVars <= 64 * nbEqus && (long) nbVars * (nbVars - nbEqus) <= 16_000_000L;
+        return nbVars >= 32 && nbVars <= 64 * nbEqus && (long) nbVars * (nbVars - nbEqus) <= 16_000_000L;
     }
 
     static BasePrimitiveSolver newSolver(final ConvexData<Double> data, final Optimisation.Options options) {
@@ -262,32 +267,54 @@ abstract class BasePrimitiveSolver extends ConvexSolver implements UpdatableSolv
 
     /**
      * The patch, p, makes the solution, x, violate the optimality conditions of the original problem by p[x].
-     * Re-solving (once) with the linear term [C] + p[x], warm started from x, is a proximal point step - its
-     * solution satisfies the original optimality conditions far better. If the re-solve fails the previous
-     * solution is kept.
+     * Re-solving with the linear term [C] + p[x<sub>k</sub>], warm started from x<sub>k</sub>, is a proximal
+     * point step - its solution, x<sub>k+1</sub>, violates them by p([x<sub>k+1</sub>] - [x<sub>k</sub>]).
+     * The steps are repeated until that error is small, see {@link #isBiased(double)}, but at most
+     * {@link #BIAS_STEPS} times. A single step is not enough when the patch decides which vertex is optimal -
+     * then the optimum of the patched problem is at another vertex than that of the original. If a re-solve
+     * fails the previous solution is kept. If the error is still not small, the solution is not proven
+     * optimal - only feasible.
      */
     private void correctBias() {
 
         PhysicalStore<Double> mtrxX = this.getSolutionX();
         PhysicalStore<Double> mtrxC = myMatrices.getObjective().linear();
 
-        State previousState = state;
-        PhysicalStore<Double> previousX = mtrxX.copy();
-        PhysicalStore<Double> previousC = mtrxC.copy();
-        PhysicalStore<Double> previousL = this.copyDualSolution();
+        PhysicalStore<Double> originalC = mtrxC.copy();
 
-        mtrxC.modifyMatching(ADD, previousX.multiply(myDiagonalPatch));
+        double error = myDiagonalPatch * mtrxX.aggregateAll(Aggregator.LARGEST).doubleValue();
 
-        if (this.initialise(new Optimisation.Result(previousState, previousX))) {
-            this.iterate();
+        for (int step = 0; step < BIAS_STEPS && state.isFeasible() && this.isBiased(error); step++) {
+
+            State previousState = state;
+            PhysicalStore<Double> previousX = mtrxX.copy();
+            PhysicalStore<Double> previousL = this.copyDualSolution();
+
+            mtrxC.fillMatching(originalC);
+            previousX.axpy(myDiagonalPatch, mtrxC);
+
+            if (this.initialise(new Optimisation.Result(previousState, previousX))) {
+                this.iterate();
+            }
+
+            if (!state.isFeasible()) {
+                state = previousState;
+                mtrxX.fillMatching(previousX);
+                this.restoreDualSolution(previousL);
+                break;
+            }
+
+            double change = ZERO;
+            for (int i = 0, limit = mtrxX.size(); i < limit; i++) {
+                change = Math.max(change, Math.abs(mtrxX.doubleValue(i) - previousX.doubleValue(i)));
+            }
+            error = myDiagonalPatch * change;
         }
 
-        mtrxC.fillMatching(previousC);
+        mtrxC.fillMatching(originalC);
 
-        if (!state.isFeasible()) {
-            state = previousState;
-            mtrxX.fillMatching(previousX);
-            this.restoreDualSolution(previousL);
+        if (state.isOptimal() && this.isBiased(error)) {
+            state = State.FEASIBLE;
         }
     }
 
@@ -307,18 +334,16 @@ abstract class BasePrimitiveSolver extends ConvexSolver implements UpdatableSolv
     }
 
     /**
-     * Is the error caused by the patch, p, large enough to be worth correcting? The solution, x, violates the
-     * original optimality conditions by p[x] - compared to the size of the gradient terms [C] and [Q][x].
+     * Is the error caused by the patch, p, large enough to be worth correcting? The solution violates the
+     * original optimality conditions by that error - compared to the size of the gradient terms [C] and
+     * [Q][x].
      */
-    private boolean isBiased() {
+    private boolean isBiased(final double error) {
 
-        PhysicalStore<Double> mtrxX = this.getSolutionX();
-
-        double largestX = mtrxX.aggregateAll(Aggregator.LARGEST).doubleValue();
         double largestC = this.getMatrixC().aggregateAll(Aggregator.LARGEST).doubleValue();
-        double largestQX = this.getMatrixQ().multiply(mtrxX).aggregateAll(Aggregator.LARGEST).doubleValue();
+        double largestQX = this.getMatrixQ().multiply(this.getSolutionX()).aggregateAll(Aggregator.LARGEST).doubleValue();
 
-        return !BIAS.isSmall(Math.max(largestC, largestQX), myDiagonalPatch * largestX);
+        return !BIAS.isSmall(Math.max(largestC, largestQX), error);
     }
 
     /**
@@ -442,7 +467,7 @@ abstract class BasePrimitiveSolver extends ConvexSolver implements UpdatableSolv
             } else if (myDiagonalPatch > ZERO && state.isFeasible() && state != State.UNBOUNDED) {
                 if (this.isUnbounded()) {
                     state = State.UNBOUNDED;
-                } else if (this.isBiased()) {
+                } else {
                     this.correctBias();
                 }
             }

@@ -24,24 +24,21 @@ package org.ojalgo.optimisation.linear;
 import static org.ojalgo.function.constant.PrimitiveMath.*;
 
 import java.math.RoundingMode;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.ojalgo.array.Array1D;
 import org.ojalgo.array.ArrayR064;
 import org.ojalgo.array.LongToNumberMap;
 import org.ojalgo.array.SparseArray.NonzeroView;
 import org.ojalgo.equation.Equation;
+import org.ojalgo.matrix.store.R064CSR;
 import org.ojalgo.matrix.store.R064Store;
 import org.ojalgo.netio.BasicLogger;
-import org.ojalgo.optimisation.Expression;
 import org.ojalgo.optimisation.ExpressionsBasedModel;
 import org.ojalgo.optimisation.ModelEntity;
 import org.ojalgo.optimisation.Optimisation;
@@ -50,7 +47,6 @@ import org.ojalgo.optimisation.integer.IntegerStrategy.CutConfiguration;
 import org.ojalgo.structure.Access1D;
 import org.ojalgo.structure.Primitive1D;
 import org.ojalgo.structure.Primitive2D;
-import org.ojalgo.structure.Structure1D.IntIndex;
 import org.ojalgo.type.context.NumberContext;
 import org.ojalgo.type.keyvalue.EntryPair;
 import org.ojalgo.type.keyvalue.EntryPair.KeyedPrimitive;
@@ -117,118 +113,70 @@ final class SimplexTableauSolver extends LinearSolver {
     }
 
     private static final NumberContext ACC = NumberContext.of(12, 14).withMode(RoundingMode.HALF_DOWN);
-    /**
-     * Should variable lower/upper bounds be read in their numerically-adjusted form? Variable bounds are
-     * encoded as constraint rows in the tableau (no separate "column bounds" exist), with a single
-     * coefficient: the variable's adjustment factor if adjusted, or else 1. Unit rows are already balanced
-     * and keep the bounds in model units.
-     */
-    private static final boolean ADJUSTED_BOUNDS = false;
-    /**
-     * Should constraint coefficients and right-hand-sides be read in their numerically-adjusted form? Row
-     * scaling improves the conditioning of the constraint matrix.
-     */
-    private static final boolean ADJUSTED_CONSTRAINTS = true;
-
-    /**
-     * Should the objective's linear coefficients be read in their numerically-adjusted form? Scaling the cost
-     * row keeps reduced-cost magnitudes within the simplex's absolute tolerances. The reported value and
-     * reduced costs are un-scaled at the result boundary via
-     * {@code LinearStructure.getObjectiveAdjustmentFactor()}.
-     */
-    private static final boolean ADJUSTED_OBJECTIVE = true;
     private static final NumberContext DEGENERATE = NumberContext.of(12, 8).withMode(RoundingMode.HALF_DOWN);
     private static final NumberContext PHASE1 = NumberContext.of(12, 8).withMode(RoundingMode.HALF_DOWN);
     private static final NumberContext PIVOT = NumberContext.of(12, 8).withMode(RoundingMode.HALF_DOWN);
     private static final NumberContext RATIO = NumberContext.of(12, 8).withMode(RoundingMode.HALF_DOWN);
     private static final NumberContext WEIGHT = NumberContext.of(8, 10).withMode(RoundingMode.HALF_DOWN);
 
+    /**
+     * The tableau of the model's LP, see {@link LinearData#of(ExpressionsBasedModel)}, in standard form: the
+     * columns are split into positive and negative parts (a column has a positive part if its upper bound is
+     * above 0, and a negative part if its lower bound is below 0), and all variables are ≥ 0. A column's
+     * bounds, other than 0, become rows with a single coefficient: the variable's adjustment factor if the
+     * bounds are adjusted (see {@link SimplexSolver#ADJUSTED_BOUNDS}), or else 1. A ranged row becomes two
+     * rows. The rows are negated where needed to make the right-hand side non-negative, and grouped: those
+     * with a +1 slack first, then those with a -1 slack, then the equalities.
+     */
     static <T extends SimplexTableau> T build(final ExpressionsBasedModel model, final Function<LinearStructure, T> factory) {
 
-        List<Variable> posVariables = model.getPositiveVariables();
-        List<Variable> negVariables = model.getNegativeVariables();
-        Set<IntIndex> fixedVariables = model.getFixedVariables();
+        LinearData data = LinearData.of(model);
 
-        List<Variable> bounds = model.bounds().collect(Collectors.toList());
+        int nbColumns = data.countColumns();
+        int nbRows = data.countRows();
 
-        List<Variable> varsPosUp = new ArrayList<>();
-        List<Variable> varsPosLo = new ArrayList<>();
-        List<Variable> varsNegUp = new ArrayList<>();
-        List<Variable> varsNegLo = new ArrayList<>();
+        double[] columnLower = data.columnLower;
+        double[] columnUpper = data.columnUpper;
+        double[] rowLower = data.rowLower;
+        double[] rowUpper = data.rowUpper;
 
-        for (Variable variable : bounds) {
-            if (variable.isPositive()) {
-                if (variable.isUpperConstraint() && variable.getUpperLimit().signum() > 0) {
-                    varsPosUp.add(variable);
-                }
-                if (variable.isLowerConstraint() && variable.getLowerLimit().signum() > 0) {
-                    varsPosLo.add(variable);
-                }
-            }
-            if (variable.isNegative()) {
-                if (variable.isUpperConstraint() && variable.getUpperLimit().signum() < 0) {
-                    varsNegUp.add(variable);
-                }
-                if (variable.isLowerConstraint() && variable.getLowerLimit().signum() < 0) {
-                    varsNegLo.add(variable);
-                }
+        int[] positiveColumns = new int[nbColumns];
+        int[] negativeColumns = new int[nbColumns];
+        int nbPosProbVars = 0;
+        int nbNegProbVars = 0;
+        for (int j = 0; j < nbColumns; j++) {
+            positiveColumns[j] = columnUpper[j] > ZERO ? nbPosProbVars++ : -1;
+            negativeColumns[j] = columnLower[j] < ZERO ? nbNegProbVars++ : -1;
+        }
+        for (int j = 0; j < nbColumns; j++) {
+            if (negativeColumns[j] >= 0) {
+                negativeColumns[j] += nbPosProbVars;
             }
         }
 
-        // BasicLogger.debug("varsPosLo: {}", varsPosLo);
-        // BasicLogger.debug("varsPosUp: {}", varsPosUp);
-        // BasicLogger.debug("varsNegLo: {}", varsNegLo);
-        // BasicLogger.debug("varsNegUp: {}", varsNegUp);
+        int[] varsPosUp = IntStream.range(0, nbColumns).filter(j -> positiveColumns[j] >= 0 && columnUpper[j] > ZERO && columnUpper[j] < POSITIVE_INFINITY)
+                .toArray();
+        int[] varsPosLo = IntStream.range(0, nbColumns).filter(j -> positiveColumns[j] >= 0 && columnLower[j] > ZERO).toArray();
+        int[] varsNegUp = IntStream.range(0, nbColumns).filter(j -> negativeColumns[j] >= 0 && columnUpper[j] < ZERO).toArray();
+        int[] varsNegLo = IntStream.range(0, nbColumns).filter(j -> negativeColumns[j] >= 0 && columnLower[j] < ZERO && columnLower[j] > NEGATIVE_INFINITY)
+                .toArray();
 
-        List<Expression> constraints = model.constraints().map(c -> c.compensate(fixedVariables)).collect(Collectors.toList());
+        int[] exprUpPos = IntStream.range(0, nbRows).filter(i -> rowLower[i] != rowUpper[i] && rowUpper[i] >= ZERO && rowUpper[i] < POSITIVE_INFINITY)
+                .toArray();
+        int[] exprUpNeg = IntStream.range(0, nbRows).filter(i -> rowLower[i] != rowUpper[i] && rowUpper[i] < ZERO).toArray();
+        int[] exprLoPos = IntStream.range(0, nbRows).filter(i -> rowLower[i] != rowUpper[i] && rowLower[i] >= ZERO).toArray();
+        int[] exprLoNeg = IntStream.range(0, nbRows).filter(i -> rowLower[i] != rowUpper[i] && rowLower[i] < ZERO && rowLower[i] > NEGATIVE_INFINITY).toArray();
+        int[] exprEqPos = IntStream.range(0, nbRows).filter(i -> rowLower[i] == rowUpper[i] && rowUpper[i] >= ZERO).toArray();
+        int[] exprEqNeg = IntStream.range(0, nbRows).filter(i -> rowLower[i] == rowUpper[i] && rowUpper[i] < ZERO).toArray();
 
-        List<Expression> exprUpPos = new ArrayList<>();
-        List<Expression> exprUpNeg = new ArrayList<>();
-        List<Expression> exprLoPos = new ArrayList<>();
-        List<Expression> exprLoNeg = new ArrayList<>();
-        List<Expression> exprEqPos = new ArrayList<>();
-        List<Expression> exprEqNeg = new ArrayList<>();
-
-        for (Expression expression : constraints) {
-            if (expression.isEqualityConstraint()) {
-                if (expression.getUpperLimit().signum() < 0) {
-                    exprEqNeg.add(expression);
-                } else {
-                    exprEqPos.add(expression);
-                }
-            } else {
-                if (expression.isLowerConstraint()) {
-                    if (expression.getLowerLimit().signum() < 0) {
-                        exprLoNeg.add(expression);
-                    } else {
-                        exprLoPos.add(expression);
-                    }
-                }
-                if (expression.isUpperConstraint()) {
-                    if (expression.getUpperLimit().signum() < 0) {
-                        exprUpNeg.add(expression);
-                    } else {
-                        exprUpPos.add(expression);
-                    }
-                }
-            }
-        }
-
-        Expression objective = model.objective().compensate(fixedVariables);
-
-        int nbPosProbVars = posVariables.size();
-        int nbNegProbVars = negVariables.size();
-        int nbIdentitySlackVars = exprUpPos.size() + exprLoNeg.size() + varsPosUp.size() + varsNegLo.size();
-        int nbOtherSlackVars = exprUpNeg.size() + exprLoPos.size() + varsNegUp.size() + varsPosLo.size();
-        int nbConstraints = nbIdentitySlackVars + nbOtherSlackVars + exprEqPos.size() + exprEqNeg.size();
-        int constrIn = nbConstraints - (exprEqPos.size() + exprEqNeg.size());
-        int constrEq = exprEqPos.size() + exprEqNeg.size();
-        int nbArtificials = constrIn + constrEq - nbIdentitySlackVars;
+        int nbIdentitySlackVars = exprUpPos.length + exprLoNeg.length + varsPosUp.length + varsNegLo.length;
+        int nbOtherSlackVars = exprUpNeg.length + exprLoPos.length + varsNegUp.length + varsPosLo.length;
+        int constrEq = exprEqPos.length + exprEqNeg.length;
+        int constrIn = nbIdentitySlackVars + nbOtherSlackVars;
 
         LinearStructure structure = new LinearStructure(true, constrIn, constrEq, nbPosProbVars, nbNegProbVars, nbOtherSlackVars, nbIdentitySlackVars);
 
         T retVal = factory.apply(structure);
-        double[] lowerBounds = retVal.getLowerBounds();
         double[] upperBounds = retVal.getUpperBounds();
         Arrays.fill(upperBounds, POSITIVE_INFINITY);
 
@@ -236,248 +184,159 @@ final class SimplexTableauSolver extends LinearSolver {
         Primitive1D retConstraintsRHS = retVal.constraintsRHS();
         Primitive1D retObjective = retVal.objective();
 
-        int basePosVars = 0; // 0 + 0
-        int baseNegVars = nbPosProbVars; // 0 + nbPosProbVars
-        int baseSlackVars = baseNegVars + nbNegProbVars;
+        int baseSlackVars = nbPosProbVars + nbNegProbVars;
         int baseIdSlackVars = baseSlackVars + nbOtherSlackVars;
-        int baseArtificialVars = baseIdSlackVars + nbIdentitySlackVars;
 
-        for (int i = 0; i < posVariables.size(); i++) {
-            structure.positivePartVariables[i] = model.indexOf(posVariables.get(i));
-        }
-        for (int i = 0; i < negVariables.size(); i++) {
-            structure.negativePartVariables[i] = model.indexOf(negVariables.get(i));
-        }
-
-        structure.setObjectiveAdjustmentFactor(ADJUSTED_OBJECTIVE ? objective.getAdjustmentFactor() : ONE);
-
-        for (IntIndex key : objective.getLinearKeySet()) {
-
-            double tmpFactor = model.getOptimisationSense() == Optimisation.Sense.MAX ? -objective.doubleValue(key, ADJUSTED_OBJECTIVE)
-                    : objective.doubleValue(key, ADJUSTED_OBJECTIVE);
-
-            int tmpPosInd = model.indexOfPositiveVariable(key);
-            if (tmpPosInd >= 0) {
-                retObjective.set(basePosVars + tmpPosInd, tmpFactor);
+        for (int j = 0; j < nbColumns; j++) {
+            int variable = data.columnVariables[j];
+            if (positiveColumns[j] >= 0) {
+                structure.positivePartVariables[positiveColumns[j]] = variable;
             }
-
-            int tmpNegInd = model.indexOfNegativeVariable(key);
-            if (tmpNegInd >= 0) {
-                retObjective.set(baseNegVars + tmpNegInd, -tmpFactor);
+            if (negativeColumns[j] >= 0) {
+                structure.negativePartVariables[negativeColumns[j] - nbPosProbVars] = variable;
             }
         }
+
+        structure.setObjectiveAdjustmentFactor(data.objectiveFactor);
+
+        for (int j = 0; j < nbColumns; j++) {
+            double cost = data.cost[j];
+            if (cost != ZERO) {
+                if (positiveColumns[j] >= 0) {
+                    retObjective.set(positiveColumns[j], cost);
+                }
+                if (negativeColumns[j] >= 0) {
+                    retObjective.set(negativeColumns[j], -cost);
+                }
+            }
+        }
+
+        R064CSR rows = data.rows;
+        boolean adjustedConstraints = SimplexSolver.ADJUSTED_CONSTRAINTS;
+        boolean adjustedBounds = SimplexSolver.ADJUSTED_BOUNDS;
 
         int indCnstr = 0;
         int indSlack = baseIdSlackVars;
 
-        for (Expression expression : exprUpPos) {
-
-            for (IntIndex key : expression.getLinearKeySet()) {
-                double factor = expression.doubleValue(key, ADJUSTED_CONSTRAINTS);
-                SimplexTableauSolver.set(model, retConstraintsBdy, indCnstr, basePosVars, baseNegVars, key, factor);
-            }
-
+        for (int i : exprUpPos) {
+            SimplexTableauSolver.set(retConstraintsBdy, indCnstr, rows, i, ONE, positiveColumns, negativeColumns);
             retConstraintsBdy.set(indCnstr, indSlack, ONE);
-
-            double rhs = expression.getUpperLimit(ADJUSTED_CONSTRAINTS, Double.POSITIVE_INFINITY);
-            retConstraintsRHS.set(indCnstr, rhs);
-
-            structure.setConstraintMap(indCnstr, expression, ConstraintType.UPPER, false, ADJUSTED_CONSTRAINTS);
+            retConstraintsRHS.set(indCnstr, rowUpper[i]);
+            structure.setConstraintMap(indCnstr, data.rowConstraints[i], ConstraintType.UPPER, false, adjustedConstraints);
             indCnstr++;
             indSlack++;
         }
 
-        // BasicLogger.debug("exprUpPos", retVal);
-
-        for (Expression expression : exprLoNeg) {
-
-            for (IntIndex key : expression.getLinearKeySet()) {
-                double factor = -expression.doubleValue(key, ADJUSTED_CONSTRAINTS);
-                SimplexTableauSolver.set(model, retConstraintsBdy, indCnstr, basePosVars, baseNegVars, key, factor);
-            }
-
+        for (int i : exprLoNeg) {
+            SimplexTableauSolver.set(retConstraintsBdy, indCnstr, rows, i, NEG, positiveColumns, negativeColumns);
             retConstraintsBdy.set(indCnstr, indSlack, ONE);
-
-            double rhs = -expression.getLowerLimit(ADJUSTED_CONSTRAINTS, Double.NEGATIVE_INFINITY);
-            retConstraintsRHS.set(indCnstr, rhs);
-
-            structure.setConstraintMap(indCnstr, expression, ConstraintType.LOWER, false, ADJUSTED_CONSTRAINTS);
+            retConstraintsRHS.set(indCnstr, -rowLower[i]);
+            structure.setConstraintMap(indCnstr, data.rowConstraints[i], ConstraintType.LOWER, false, adjustedConstraints);
             indCnstr++;
             indSlack++;
         }
 
-        // BasicLogger.debug("exprLoNeg", retVal);
-
-        for (Variable variable : varsPosUp) {
-
-            double factor = ADJUSTED_BOUNDS ? variable.getAdjustmentFactor() : ONE;
-            SimplexTableauSolver.set(model, retConstraintsBdy, indCnstr, basePosVars, baseNegVars, variable, factor);
-
+        for (int j : varsPosUp) {
+            Variable variable = model.getVariable(data.columnVariables[j]);
+            double factor = adjustedBounds ? variable.getAdjustmentFactor() : ONE;
+            SimplexTableauSolver.set(retConstraintsBdy, indCnstr, j, factor, positiveColumns, negativeColumns);
             retConstraintsBdy.set(indCnstr, indSlack, ONE);
-
-            double rhs = variable.getUpperLimit(ADJUSTED_BOUNDS, Double.POSITIVE_INFINITY);
-            retConstraintsRHS.set(indCnstr, rhs);
-
-            structure.setConstraintMap(indCnstr, variable, ConstraintType.UPPER, false, ADJUSTED_BOUNDS);
+            retConstraintsRHS.set(indCnstr, columnUpper[j]);
+            structure.setConstraintMap(indCnstr, variable, ConstraintType.UPPER, false, adjustedBounds);
             indCnstr++;
             indSlack++;
         }
 
-        // BasicLogger.debug("varsUpPos", retVal);
-
-        for (Variable variable : varsNegLo) {
-
-            double factor = ADJUSTED_BOUNDS ? -variable.getAdjustmentFactor() : NEG;
-            SimplexTableauSolver.set(model, retConstraintsBdy, indCnstr, basePosVars, baseNegVars, variable, factor);
-
+        for (int j : varsNegLo) {
+            Variable variable = model.getVariable(data.columnVariables[j]);
+            double factor = adjustedBounds ? -variable.getAdjustmentFactor() : NEG;
+            SimplexTableauSolver.set(retConstraintsBdy, indCnstr, j, factor, positiveColumns, negativeColumns);
             retConstraintsBdy.set(indCnstr, indSlack, ONE);
-
-            double rhs = -variable.getLowerLimit(ADJUSTED_BOUNDS, Double.NEGATIVE_INFINITY);
-            retConstraintsRHS.set(indCnstr, rhs);
-
-            structure.setConstraintMap(indCnstr, variable, ConstraintType.LOWER, false, ADJUSTED_BOUNDS);
+            retConstraintsRHS.set(indCnstr, -columnLower[j]);
+            structure.setConstraintMap(indCnstr, variable, ConstraintType.LOWER, false, adjustedBounds);
             indCnstr++;
             indSlack++;
         }
-
-        // BasicLogger.debug("varsLoNeg", retVal);
 
         indSlack = baseSlackVars;
 
-        for (Expression expression : exprLoPos) {
-
-            for (IntIndex key : expression.getLinearKeySet()) {
-                double factor = expression.doubleValue(key, ADJUSTED_CONSTRAINTS);
-                SimplexTableauSolver.set(model, retConstraintsBdy, indCnstr, basePosVars, baseNegVars, key, factor);
-            }
-
+        for (int i : exprLoPos) {
+            SimplexTableauSolver.set(retConstraintsBdy, indCnstr, rows, i, ONE, positiveColumns, negativeColumns);
             retConstraintsBdy.set(indCnstr, indSlack, NEG);
-
-            double rhs = expression.getLowerLimit(ADJUSTED_CONSTRAINTS, Double.NEGATIVE_INFINITY);
-            retConstraintsRHS.set(indCnstr, rhs);
-
-            structure.setConstraintMap(indCnstr, expression, ConstraintType.LOWER, true, ADJUSTED_CONSTRAINTS);
+            retConstraintsRHS.set(indCnstr, rowLower[i]);
+            structure.setConstraintMap(indCnstr, data.rowConstraints[i], ConstraintType.LOWER, true, adjustedConstraints);
             indCnstr++;
             indSlack++;
         }
 
-        // BasicLogger.debug("exprLoPos", retVal);
-
-        for (Expression expression : exprUpNeg) {
-
-            for (IntIndex key : expression.getLinearKeySet()) {
-                double factor = -expression.doubleValue(key, ADJUSTED_CONSTRAINTS);
-                SimplexTableauSolver.set(model, retConstraintsBdy, indCnstr, basePosVars, baseNegVars, key, factor);
-            }
-
+        for (int i : exprUpNeg) {
+            SimplexTableauSolver.set(retConstraintsBdy, indCnstr, rows, i, NEG, positiveColumns, negativeColumns);
             retConstraintsBdy.set(indCnstr, indSlack, NEG);
-
-            double rhs = -expression.getUpperLimit(ADJUSTED_CONSTRAINTS, Double.POSITIVE_INFINITY);
-            retConstraintsRHS.set(indCnstr, rhs);
-
-            structure.setConstraintMap(indCnstr, expression, ConstraintType.UPPER, true, ADJUSTED_CONSTRAINTS);
+            retConstraintsRHS.set(indCnstr, -rowUpper[i]);
+            structure.setConstraintMap(indCnstr, data.rowConstraints[i], ConstraintType.UPPER, true, adjustedConstraints);
             indCnstr++;
             indSlack++;
         }
 
-        // BasicLogger.debug("exprUpNeg", retVal);
-
-        for (Variable variable : varsPosLo) {
-
-            double factor = ADJUSTED_BOUNDS ? variable.getAdjustmentFactor() : ONE;
-            SimplexTableauSolver.set(model, retConstraintsBdy, indCnstr, basePosVars, baseNegVars, variable, factor);
-
+        for (int j : varsPosLo) {
+            Variable variable = model.getVariable(data.columnVariables[j]);
+            double factor = adjustedBounds ? variable.getAdjustmentFactor() : ONE;
+            SimplexTableauSolver.set(retConstraintsBdy, indCnstr, j, factor, positiveColumns, negativeColumns);
             retConstraintsBdy.set(indCnstr, indSlack, NEG);
-
-            double rhs = variable.getLowerLimit(ADJUSTED_BOUNDS, Double.NEGATIVE_INFINITY);
-            retConstraintsRHS.set(indCnstr, rhs);
-
-            structure.setConstraintMap(indCnstr, variable, ConstraintType.LOWER, true, ADJUSTED_BOUNDS);
+            retConstraintsRHS.set(indCnstr, columnLower[j]);
+            structure.setConstraintMap(indCnstr, variable, ConstraintType.LOWER, true, adjustedBounds);
             indCnstr++;
             indSlack++;
         }
 
-        // BasicLogger.debug("varsLoPos", retVal);
-
-        for (Variable variable : varsNegUp) {
-
-            double factor = ADJUSTED_BOUNDS ? -variable.getAdjustmentFactor() : NEG;
-            SimplexTableauSolver.set(model, retConstraintsBdy, indCnstr, basePosVars, baseNegVars, variable, factor);
-
+        for (int j : varsNegUp) {
+            Variable variable = model.getVariable(data.columnVariables[j]);
+            double factor = adjustedBounds ? -variable.getAdjustmentFactor() : NEG;
+            SimplexTableauSolver.set(retConstraintsBdy, indCnstr, j, factor, positiveColumns, negativeColumns);
             retConstraintsBdy.set(indCnstr, indSlack, NEG);
-
-            double rhs = -variable.getUpperLimit(ADJUSTED_BOUNDS, Double.POSITIVE_INFINITY);
-            retConstraintsRHS.set(indCnstr, rhs);
-
-            structure.setConstraintMap(indCnstr, variable, ConstraintType.UPPER, true, ADJUSTED_BOUNDS);
+            retConstraintsRHS.set(indCnstr, -columnUpper[j]);
+            structure.setConstraintMap(indCnstr, variable, ConstraintType.UPPER, true, adjustedBounds);
             indCnstr++;
             indSlack++;
         }
 
-        // BasicLogger.debug("varsUpNeg", retVal);
-
-        indSlack = Integer.MAX_VALUE;
-
-        for (Expression expression : exprEqPos) {
-
-            for (IntIndex key : expression.getLinearKeySet()) {
-                double factor = expression.doubleValue(key, ADJUSTED_CONSTRAINTS);
-                SimplexTableauSolver.set(model, retConstraintsBdy, indCnstr, basePosVars, baseNegVars, key, factor);
-            }
-
-            double rhs = expression.getUpperLimit(ADJUSTED_CONSTRAINTS, Double.POSITIVE_INFINITY);
-            retConstraintsRHS.set(indCnstr, rhs);
-
-            structure.setConstraintMap(indCnstr, expression, ConstraintType.EQUALITY, false, ADJUSTED_CONSTRAINTS);
-
+        for (int i : exprEqPos) {
+            SimplexTableauSolver.set(retConstraintsBdy, indCnstr, rows, i, ONE, positiveColumns, negativeColumns);
+            retConstraintsRHS.set(indCnstr, rowUpper[i]);
+            structure.setConstraintMap(indCnstr, data.rowConstraints[i], ConstraintType.EQUALITY, false, adjustedConstraints);
             indCnstr++;
         }
 
-        // BasicLogger.debug("exprEqPos", retVal);
-
-        for (Expression expression : exprEqNeg) {
-
-            for (IntIndex key : expression.getLinearKeySet()) {
-                double factor = -expression.doubleValue(key, ADJUSTED_CONSTRAINTS);
-                SimplexTableauSolver.set(model, retConstraintsBdy, indCnstr, basePosVars, baseNegVars, key, factor);
-            }
-
-            double rhs = -expression.getLowerLimit(ADJUSTED_CONSTRAINTS, Double.NEGATIVE_INFINITY);
-            retConstraintsRHS.set(indCnstr, rhs);
-
-            structure.setConstraintMap(indCnstr, expression, ConstraintType.EQUALITY, true, ADJUSTED_CONSTRAINTS);
-
+        for (int i : exprEqNeg) {
+            SimplexTableauSolver.set(retConstraintsBdy, indCnstr, rows, i, NEG, positiveColumns, negativeColumns);
+            retConstraintsRHS.set(indCnstr, -rowLower[i]);
+            structure.setConstraintMap(indCnstr, data.rowConstraints[i], ConstraintType.EQUALITY, true, adjustedConstraints);
             indCnstr++;
         }
 
         return retVal;
     }
 
-    static void set(final ExpressionsBasedModel model, final Primitive2D constraintsBdy, final int indCnstr, final int basePosVars, final int baseNegVars,
-            final IntIndex key, final double factor) {
-
-        int tmpPosInd = model.indexOfPositiveVariable(key);
-        if (tmpPosInd >= 0) {
-            constraintsBdy.set(indCnstr, basePosVars + tmpPosInd, factor);
+    /**
+     * Sets a column's coefficient in a tableau row: in its positive part, and negated in its negative part.
+     */
+    private static void set(final Primitive2D constraintsBdy, final int indCnstr, final int column, final double factor, final int[] positiveColumns,
+            final int[] negativeColumns) {
+        if (positiveColumns[column] >= 0) {
+            constraintsBdy.set(indCnstr, positiveColumns[column], factor);
         }
-
-        int tmpNegInd = model.indexOfNegativeVariable(key);
-        if (tmpNegInd >= 0) {
-            constraintsBdy.set(indCnstr, baseNegVars + tmpNegInd, -factor);
+        if (negativeColumns[column] >= 0) {
+            constraintsBdy.set(indCnstr, negativeColumns[column], -factor);
         }
     }
 
-    static void set(final ExpressionsBasedModel model, final Primitive2D constraintsBdy, final int indCnstr, final int basePosVars, final int baseNegVars,
-            final Variable variable, final double factor) {
-
-        int tmpPosInd = model.indexOfPositiveVariable(variable);
-        if (tmpPosInd >= 0) {
-            constraintsBdy.set(indCnstr, basePosVars + tmpPosInd, factor);
-        }
-
-        int tmpNegInd = model.indexOfNegativeVariable(variable);
-        if (tmpNegInd >= 0) {
-            constraintsBdy.set(indCnstr, baseNegVars + tmpNegInd, -factor);
+    /**
+     * Sets a row of the LP, multiplied by the sign, as a tableau row.
+     */
+    private static void set(final Primitive2D constraintsBdy, final int indCnstr, final R064CSR rows, final int row, final double sign,
+            final int[] positiveColumns, final int[] negativeColumns) {
+        for (int k = rows.pointers[row], limit = rows.pointers[row + 1]; k < limit; k++) {
+            SimplexTableauSolver.set(constraintsBdy, indCnstr, rows.indices[k], sign * rows.values[k], positiveColumns, negativeColumns);
         }
     }
 

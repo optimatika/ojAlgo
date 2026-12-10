@@ -27,8 +27,6 @@ import static org.ojalgo.function.constant.PrimitiveMath.ZERO;
 import java.util.Arrays;
 
 import org.ojalgo.array.DensityTrackingArray;
-import org.ojalgo.array.SparseArray;
-import org.ojalgo.array.SparseArray.NonzeroView;
 import org.ojalgo.array.operation.AXPY;
 import org.ojalgo.array.operation.INV;
 import org.ojalgo.array.operation.SQRT;
@@ -62,12 +60,11 @@ final class RevisedStore extends SimplexStore {
      * Ruiz-style diagonal equilibration for an LP held in a {@link RevisedStore}. Mirrors
      * {@link DenseTableau.Scaling}: each iteration computes per-row and per-model-column infinity norms (over
      * the model-variable region of A only), clamps and inverse-square-roots them into row/column scaling
-     * factors, and applies them in place to the constraint body, RHS, and objective. Slack and artificial
-     * columns are not column-scaled — their ±1 coefficients live outside the original LP data and the
-     * unit-vector basis structure is preserved.
+     * factors, and applies them in place to the constraint body, RHS, and objective. The unit columns of the
+     * logical variables are implicit, and not scaled.
      * <p>
-     * Operates on the build-time {@link #myConstraintsBody} ({@link RowsSupplier}). Must run before the
-     * matrix is frozen to {@link #myConstraintsCSC} in {@link #doneBuilding(Optimisation.Options)}.
+     * Operates on {@link #myConstraintsCSR} (the model-variable region of A), in place. Must run before
+     * {@link #myConstraintsCSC} is made from it in {@link #doneBuilding(Optimisation.Options)}.
      */
     static final class Scaling extends Equilibrator<RevisedStore> {
 
@@ -77,7 +74,7 @@ final class RevisedStore extends SimplexStore {
 
         @Override
         protected void doAfterUpdate(final RevisedStore store) {
-            store.scaleBounds(primal.inverse);
+            store.scaleBounds(this);
         }
 
         @Override
@@ -90,24 +87,23 @@ final class RevisedStore extends SimplexStore {
                 return;
             }
 
-            RowsSupplier<Double> body = store.myConstraintsBody;
+            R064CSR body = store.myConstraintsCSR;
+            int[] pointers = body.pointers;
+            int[] indices = body.indices;
+            double[] values = body.values;
 
-            // Single sweep: per-row max (for wDual[i]) and per-column max (for wPrimal[j]) over the
-            // model-variable columns of A.
+            // Single sweep: per-row max (for wDual[i]) and per-column max (for wPrimal[j]).
             Arrays.fill(wPrimal, ZERO);
             for (int i = 0; i < m; i++) {
-                SparseArray<Double> row = body.getRow(i);
                 double rowNorm = ZERO;
-                for (NonzeroView<Double> nz : row.nonzeros()) {
-                    int j = (int) nz.index();
-                    if (j < nbVars) {
-                        double abs = Math.abs(nz.doubleValue());
-                        if (abs > rowNorm) {
-                            rowNorm = abs;
-                        }
-                        if (abs > wPrimal[j]) {
-                            wPrimal[j] = abs;
-                        }
+                for (int k = pointers[i], limit = pointers[i + 1]; k < limit; k++) {
+                    int j = indices[k];
+                    double abs = Math.abs(values[k]);
+                    if (abs > rowNorm) {
+                        rowNorm = abs;
+                    }
+                    if (abs > wPrimal[j]) {
+                        wPrimal[j] = abs;
                     }
                 }
                 wDual[i] = rowNorm;
@@ -120,31 +116,13 @@ final class RevisedStore extends SimplexStore {
             INV.invoke(wPrimal, wPrimal);
             INV.invoke(wDual, wDual);
 
-            // Apply scaling to the constraint body in two sweeps, matching DenseTableau.Scaling so the
-            // resulting scaled values are bit-identical between backends. Sweep 1: column-scale model
-            // columns. Sweep 2: row-scale (model columns only — slack/artificial columns left untouched).
-            for (int i = 0; i < m; i++) {
-                SparseArray<Double> row = body.getRow(i);
-                for (NonzeroView<Double> nz : row.nonzeros()) {
-                    int j = (int) nz.index();
-                    if (j < nbVars) {
-                        double p = wPrimal[j];
-                        if (p != ONE) {
-                            row.set(j, nz.doubleValue() * p);
-                        }
-                    }
-                }
-            }
+            // Scale A, (a * column factor) * row factor: the same order as the two sweeps of
+            // DenseTableau.Scaling (multiplying by 1 is exact), so the scaled values are bit-identical between
+            // backends.
             for (int i = 0; i < m; i++) {
                 double d = wDual[i];
-                if (d != ONE) {
-                    SparseArray<Double> row = body.getRow(i);
-                    for (NonzeroView<Double> nz : row.nonzeros()) {
-                        int j = (int) nz.index();
-                        if (j < nbVars) {
-                            row.set(j, nz.doubleValue() * d);
-                        }
-                    }
+                for (int k = pointers[i], limit = pointers[i + 1]; k < limit; k++) {
+                    values[k] = values[k] * wPrimal[indices[k]] * d;
                 }
             }
 
@@ -182,6 +160,11 @@ final class RevisedStore extends SimplexStore {
      */
     private static final NumberContext BASIS_REPRESENTATION_ACCURACY = NumberContext.ofPrecision(8);
     /**
+     * The most rounds of exchanges, and refactorisations, a repair of a singular basis may take, see
+     * {@link #repairBasis()}.
+     */
+    private static final int REPAIR_ROUNDS = 3;
+    /**
      * The largest residual of a row, |b - A x|, that the recomputed basic solution may have, relative to
      * max(1, |b| + sum |a x|) of that row: 400 times the spacing of doubles at 1, see
      * {@link #isResidualSmall()}.
@@ -203,6 +186,38 @@ final class RevisedStore extends SimplexStore {
     }
 
     /**
+     * A copy of the first nbRows rows, without explicit zeros.
+     */
+    private static R064CSR withoutZeros(final R064CSR rows, final int nbRows, final int nbColumns) {
+
+        int nbNonzeros = 0;
+        for (int k = rows.pointers[0]; k < rows.pointers[nbRows]; k++) {
+            if (rows.values[k] != ZERO) {
+                nbNonzeros++;
+            }
+        }
+
+        int[] pointers = new int[nbRows + 1];
+        int[] indices = new int[nbNonzeros];
+        double[] values = new double[nbNonzeros];
+
+        int pos = 0;
+        for (int i = 0; i < nbRows; i++) {
+            pointers[i] = pos;
+            for (int k = rows.pointers[i]; k < rows.pointers[i + 1]; k++) {
+                if (rows.values[k] != ZERO) {
+                    indices[pos] = rows.indices[k];
+                    values[pos] = rows.values[k];
+                    pos++;
+                }
+            }
+        }
+        pointers[nbRows] = pos;
+
+        return new R064CSR(nbRows, nbColumns, values, indices, pointers);
+    }
+
+    /**
      * Reduced costs for non-basic variables. Shows objective change per unit increase in a non-basic
      * variable. Updated incrementally with each iteration and pivot.
      */
@@ -212,7 +227,7 @@ final class RevisedStore extends SimplexStore {
      * Dual variables (Lagrange multipliers) for constraints. Computed as π = B^(-T) * c_B. Updated as needed
      * for reporting or solution extraction.
      */
-    private final double[] l;
+    private double[] l;
 
     /**
      * Set after the basic solution has been fully computed (via {@link #refreshBasicSolution()}), cleared by
@@ -226,32 +241,45 @@ final class RevisedStore extends SimplexStore {
      * basis position), with the index list of its nonzeros. Shows how the basic variables change when the
      * entering variable increases.
      */
-    private final DensityTrackingArray myColumnDirection;
+    private DensityTrackingArray myColumnDirection;
 
     /**
-     * Complete constraint matrix A (all variables). Mutable during build; frozen to {@link #myConstraintsCSC}
-     * and {@link #myConstraintsCSR}, and released, in {@link #doneBuilding(Optimisation.Options)}.
+     * The constraint matrix, all columns, when built through {@link #constraintsBody()}. Allocated when first
+     * asked for; its structural part is frozen to {@link #myConstraintsCSR}, and it is released, in
+     * {@link #doneBuilding(Optimisation.Options)}. Never allocated when the body is loaded with
+     * {@link #loadBody(LinearData)}.
      */
     private RowsSupplier<Double> myConstraintsBody;
 
     /**
-     * Frozen compressed-sparse-column form of the constraint matrix. Created from {@link #myConstraintsBody}
-     * in {@link #doneBuilding(Optimisation.Options)} and used for all column-access operations during the
-     * solve loop.
+     * Frozen compressed-sparse-column form of the structural part of the constraint matrix (see
+     * {@link #myFirstLogical}). Created from {@link #myConstraintsCSR} in
+     * {@link #doneBuilding(Optimisation.Options)}, and used for all column-access operations during the solve
+     * loop.
      */
     private R064CSC myConstraintsCSC;
 
     /**
-     * Row-wise copy of the constraint matrix, for the row-wise PRICE. Created in
-     * {@link #doneBuilding(Optimisation.Options)}.
+     * Row-wise form of the structural part of the constraint matrix (see {@link #myFirstLogical}), for the
+     * row-wise PRICE and the equilibration. Created by {@link #loadBody(LinearData)}, or from
+     * {@link #myConstraintsBody} in {@link #doneBuilding(Optimisation.Options)}. Once it exists the body can
+     * no longer be changed through {@link #constraintsBody()}.
      */
     private R064CSR myConstraintsCSR;
+
+    /**
+     * The column of the logical variable of row 0, the number of structural columns. The logical variable of
+     * row i is the unit column {@code myFirstLogical + i}. It is not stored: {@link #myConstraintsCSR} and
+     * {@link #myConstraintsCSC} hold the structural columns only, and the basis representation implies the
+     * unit columns (see {@link BasisRepresentation}).
+     */
+    private final int myFirstLogical;
 
     /**
      * Right-hand side vector b of Ax = b. Not changed after building (bounds are not shifted). Used to
      * compute the current basic solution.
      */
-    private final R064Store myConstraintsRHS;
+    private R064Store myConstraintsRHS;
 
     /**
      * Inverse of the current basis matrix B^(-1). Maintained and updated using factorization techniques.
@@ -270,13 +298,13 @@ final class RevisedStore extends SimplexStore {
      * The BTRAN of the unit vector for the leaving basis position (by row), with the index list of its
      * nonzeros.
      */
-    private final DensityTrackingArray myInverseRow;
+    private DensityTrackingArray myInverseRow;
 
     /**
      * Objective function coefficients c for all variables. Static during solve. Used to compute duals and
      * objective value.
      */
-    private final R064Store myObjective;
+    private R064Store myObjective;
 
     /**
      * Phase-1 objective function (sum of artificial variables). Used only during phase-1. Created and set up
@@ -287,7 +315,7 @@ final class RevisedStore extends SimplexStore {
     /**
      * The row-wise PRICE (by column, length {@code n}), with the index list of the columns touched.
      */
-    private final DensityTrackingArray myPriceAccumulator;
+    private DensityTrackingArray myPriceAccumulator;
 
     /**
      * Set when the basis representation was fully refactored (rather than incrementally updated). Both the
@@ -306,13 +334,13 @@ final class RevisedStore extends SimplexStore {
      * Scratch for FTRAN of columns that do not enter the basis (bound flips and bound changes), and for the
      * residual of the recomputed basic solution, see {@link #isResidualSmall()}.
      */
-    private final double[] myScratchColumn;
+    private double[] myScratchColumn;
 
     /**
      * Current basic solution x_B. Values of basic variables in the current iteration. Updated incrementally
      * with each iteration and pivot.
      */
-    private final double[] x;
+    private double[] x;
 
     RevisedStore(final int mm, final int nn) {
         this(new LinearStructure(mm, nn));
@@ -322,8 +350,12 @@ final class RevisedStore extends SimplexStore {
 
         super(linearStructure);
 
+        if (linearStructure.nbSlck != 0) {
+            throw new IllegalArgumentException("The logical variable of row i must be column countModelVariables() + i!");
+        }
+        myFirstLogical = linearStructure.countModelVariables();
+
         myObjective = RevisedStore.newColumn(n);
-        myConstraintsBody = RevisedStore.newMatrix(m, n);
         myConstraintsRHS = RevisedStore.newColumn(m);
 
         myColumnDirection = new DensityTrackingArray(m);
@@ -381,6 +413,49 @@ final class RevisedStore extends SimplexStore {
     }
 
     /**
+     * The row-wise PRICE, the target (reset first) = left [A | I]: only the rows where left is nonzero are
+     * visited. The logical variable of a row comes after its structural entries.
+     */
+    private void price(final DensityTrackingArray left, final DensityTrackingArray target) {
+
+        target.reset();
+
+        int[] rows = left.indices();
+        int nbRows = left.countNonzeros();
+
+        if (left.isSparse()) {
+
+            int[] pointers = myConstraintsCSR.pointers;
+            int[] indices = myConstraintsCSR.indices;
+            double[] values = myConstraintsCSR.values;
+
+            for (int k = 0; k < nbRows; k++) {
+                int i = rows[k];
+                double factor = left.values[i];
+                if (factor != ZERO) {
+                    for (int p = pointers[i], limit = pointers[i + 1]; p < limit; p++) {
+                        target.add(indices[p], factor * values[p]);
+                    }
+                    target.add(myFirstLogical + i, factor);
+                }
+            }
+
+        } else {
+
+            for (int k = 0; k < nbRows; k++) {
+                int i = rows[k];
+                double factor = left.values[i];
+                if (factor != ZERO) {
+                    myConstraintsCSR.axpy(i, factor, target.values);
+                    target.values[myFirstLogical + i] += factor;
+                }
+            }
+
+            target.invalidateIndex();
+        }
+    }
+
+    /**
      * The pivot row (tableau row) for a basis position, into {@link #myRowDirection}: BTRAN of the unit
      * vector, a row-wise PRICE that only visits the rows of the constraint matrix where that BTRAN result is
      * nonzero, and then a gather of the non-basic (non-artificial) columns. When the BTRAN result is sparse
@@ -390,7 +465,7 @@ final class RevisedStore extends SimplexStore {
 
         myInvBasis.btranUnit(row, myInverseRow);
 
-        myConstraintsCSR.premultiply(myInverseRow, myPriceAccumulator);
+        this.price(myInverseRow, myPriceAccumulator);
 
         myRowDirection.reset();
         int[] packed = myRowDirection.indices();
@@ -445,8 +520,13 @@ final class RevisedStore extends SimplexStore {
         for (int je = 0; je < excluded.length; je++) {
             int j = excluded[je];
             double v = this.nonBasicValue(j, this.getColumnState(j));
-            if (v != ZERO) {
+            if (v == ZERO) {
+                continue;
+            }
+            if (j < myFirstLogical) {
                 myConstraintsCSC.axpy(j, -v, x);
+            } else {
+                x[j - myFirstLogical] -= v;
             }
         }
 
@@ -463,6 +543,13 @@ final class RevisedStore extends SimplexStore {
             return;
         }
 
+        if (col >= myFirstLogical) {
+            int i = col - myFirstLogical;
+            myScratchColumn[i] -= value;
+            magnitude[i] += Math.abs(value);
+            return;
+        }
+
         for (int k = myConstraintsCSC.pointers[col], limit = myConstraintsCSC.pointers[col + 1]; k < limit; k++) {
             int i = myConstraintsCSC.indices[k];
             double term = myConstraintsCSC.values[k] * value;
@@ -476,7 +563,7 @@ final class RevisedStore extends SimplexStore {
      * B<sup>-1</sup>A<sub>col</sub>.
      */
     private void updateBasicSolution(final int col, final double delta) {
-        myConstraintsCSC.supplyTo(col, myScratchColumn);
+        BasisRepresentation.supplyColumn(myConstraintsCSC, col, myScratchColumn);
         myInvBasis.ftran(myScratchColumn);
         AXPY.invoke(x, -delta, myScratchColumn);
     }
@@ -495,6 +582,8 @@ final class RevisedStore extends SimplexStore {
             int col = excluded[je];
             if (this.isArtificial(col)) {
                 d[je] = objData[col];
+            } else if (col >= myFirstLogical) {
+                d[je] = objData[col] - l[col - myFirstLogical];
             } else {
                 d[je] = objData[col] - myConstraintsCSC.dot(col, l);
             }
@@ -516,6 +605,78 @@ final class RevisedStore extends SimplexStore {
         if (myInvBasis.update(myConstraintsCSC, included, iterExitInd, iterEnterCol)) {
             myRefactored = true;
         }
+    }
+
+    /**
+     * The rows are stacked below the others, into new {@link #myConstraintsCSR} and {@link #myConstraintsCSC}
+     * (explicit zeros dropped, as {@link #loadBody(LinearData)} does). The basis representation is
+     * refactorised, and the basic solution, the duals and the reduced costs are recomputed. Nothing is done
+     * if the problem is equilibrated: the rows would have to be scaled as well.
+     */
+    @Override
+    boolean addRows(final LinearStructure extended, final R064CSR rows, final double[] lower, final double[] upper) {
+
+        if (equilibrator != null || myConstraintsCSR == null) {
+            return false;
+        }
+
+        int oldM = m;
+        int oldN = n;
+
+        double[] rhs = this.extendRows(extended, lower, upper);
+
+        int nbRows = m - oldM;
+        R064CSR added = RevisedStore.withoutZeros(rows, nbRows, myFirstLogical);
+
+        int oldNonzeros = myConstraintsCSR.pointers[oldM];
+        int addedNonzeros = added.pointers[nbRows];
+
+        int[] rowPointers = Arrays.copyOf(myConstraintsCSR.pointers, m + 1);
+        for (int r = 1; r <= nbRows; r++) {
+            rowPointers[oldM + r] = oldNonzeros + added.pointers[r];
+        }
+
+        int[] columnIndices = Arrays.copyOf(myConstraintsCSR.indices, oldNonzeros + addedNonzeros);
+        System.arraycopy(added.indices, 0, columnIndices, oldNonzeros, addedNonzeros);
+
+        double[] elementValues = Arrays.copyOf(myConstraintsCSR.values, oldNonzeros + addedNonzeros);
+        System.arraycopy(added.values, 0, elementValues, oldNonzeros, addedNonzeros);
+
+        myConstraintsCSR = new R064CSR(m, myFirstLogical, elementValues, columnIndices, rowPointers);
+        myConstraintsCSC = myConstraintsCSR.toCSC();
+
+        R064Store constraintsRHS = RevisedStore.newColumn(m);
+        System.arraycopy(myConstraintsRHS.data, 0, constraintsRHS.data, 0, oldM);
+        System.arraycopy(rhs, 0, constraintsRHS.data, oldM, rhs.length);
+        myConstraintsRHS = constraintsRHS;
+
+        R064Store objective = RevisedStore.newColumn(n);
+        System.arraycopy(myObjective.data, 0, objective.data, 0, oldN);
+        myObjective = objective;
+
+        if (myPhase1Objective != null) {
+            R064Store phase1 = RevisedStore.newColumn(n);
+            System.arraycopy(myPhase1Objective.data, 0, phase1.data, 0, oldN);
+            myPhase1Objective = phase1;
+        }
+
+        myColumnDirection = new DensityTrackingArray(m);
+        myInverseRow = new DensityTrackingArray(m);
+        myPriceAccumulator = new DensityTrackingArray(n);
+        myScratchColumn = new double[m];
+
+        x = new double[m];
+        l = new double[m];
+
+        myInvBasis = BasisRepresentation.newInstance(m);
+        myInvBasis.reset(myConstraintsCSC, included);
+        myInvBasisStale = false;
+        myRefactored = false;
+
+        this.updateDualsAndReducedCosts();
+        this.refreshBasicSolution();
+
+        return true;
     }
 
     @Override
@@ -563,12 +724,16 @@ final class RevisedStore extends SimplexStore {
     }
 
     /**
-     * @throws IllegalStateException When building is done, and the body has been released
+     * @throws IllegalStateException When the body has been loaded with {@link #loadBody(LinearData)}, or
+     *                               building is done
      */
     @Override
     Mutate2D constraintsBody() {
+        if (myConstraintsCSR != null) {
+            throw new IllegalStateException("The constraints body is frozen when loaded or when building is done!");
+        }
         if (myConstraintsBody == null) {
-            throw new IllegalStateException("The constraints body is released when building is done!");
+            myConstraintsBody = RevisedStore.newMatrix(m, n);
         }
         return myConstraintsBody;
     }
@@ -599,12 +764,63 @@ final class RevisedStore extends SimplexStore {
     @Override
     void doneBuilding(final Optimisation.Options options) {
 
+        if (myConstraintsCSR == null) {
+            myConstraintsCSR = myConstraintsBody != null ? this.toStructural(myConstraintsBody.toCSR()) : new R064CSR(m, myFirstLogical, 0);
+            myConstraintsBody = null;
+        }
+
         super.doneBuilding(options);
 
-        myConstraintsCSC = myConstraintsBody.toCSC();
-        myConstraintsCSR = myConstraintsBody.toCSR();
+        myConstraintsCSC = myConstraintsCSR.toCSC();
+        myInvBasis = BasisRepresentation.newInstance(m);
+    }
+
+    /**
+     * Copies the data's rows to {@link #myConstraintsCSR}, instead of replaying them through
+     * {@link #constraintsBody()}. Explicit zeros are dropped, as the build API does, see
+     * {@link #withoutZeros(R064CSR, int, int)}. The logical variables are implied.
+     */
+    @Override
+    void loadBody(final LinearData data) {
         myConstraintsBody = null;
-        myInvBasis = BasisRepresentation.newInstance(myConstraintsCSC);
+        myConstraintsCSR = RevisedStore.withoutZeros(data.rows, m, myFirstLogical);
+    }
+
+    /**
+     * The structural part of a body built through {@link #constraintsBody()}, all columns. The builder must
+     * have written the logical variables as they are implied: row i's in column {@link #myFirstLogical} + i,
+     * with coefficient 1, or not at all (then it is fixed at zero by its bounds, and the unit column changes
+     * nothing).
+     *
+     * @throws IllegalStateException When a logical column holds anything else
+     */
+    private R064CSR toStructural(final R064CSR body) {
+
+        int[] pointers = body.pointers;
+        int[] indices = body.indices;
+        double[] values = body.values;
+
+        int[] rowPointers = new int[m + 1];
+        int[] columnIndices = new int[values.length];
+        double[] elementValues = new double[values.length];
+
+        int pos = 0;
+        for (int i = 0; i < m; i++) {
+            rowPointers[i] = pos;
+            for (int k = pointers[i]; k < pointers[i + 1]; k++) {
+                int j = indices[k];
+                if (j < myFirstLogical) {
+                    columnIndices[pos] = j;
+                    elementValues[pos] = values[k];
+                    pos++;
+                } else if (j != myFirstLogical + i || values[k] != ONE) {
+                    throw new IllegalStateException("The logical variable of row " + i + " must be the unit column " + (myFirstLogical + i) + "!");
+                }
+            }
+        }
+        rowPointers[m] = pos;
+
+        return new R064CSR(m, myFirstLogical, Arrays.copyOf(elementValues, pos), Arrays.copyOf(columnIndices, pos), rowPointers);
     }
 
     @Override
@@ -823,6 +1039,51 @@ final class RevisedStore extends SimplexStore {
         }
     }
 
+    /**
+     * Each basis position that {@link BasisRepresentation#getDeficiency(int[], int[])} names gets the logical
+     * variable of the row paired with it, and the variable there leaves to its bound nearest 0. Refactorising
+     * may reveal further deficiencies, so this is repeated, at most {@link #REPAIR_ROUNDS} times. Not done if
+     * such a logical variable is already basic, or if a leaving variable has no finite bound.
+     */
+    @Override
+    boolean repairBasis() {
+
+        int[] positions = new int[m];
+        int[] rows = new int[m];
+
+        for (int round = 0; round < REPAIR_ROUNDS && myInvBasis.isSingular(); round++) {
+
+            int nbPairs = myInvBasis.getDeficiency(positions, rows);
+            if (nbPairs <= 0) {
+                return false;
+            }
+
+            for (int k = 0; k < nbPairs; k++) {
+                int col = included[positions[k]];
+                if (this.isIncluded(myFirstLogical + rows[k]) || !Double.isFinite(this.getLowerBound(col)) && !Double.isFinite(this.getUpperBound(col))) {
+                    return false;
+                }
+            }
+
+            for (int k = 0; k < nbPairs; k++) {
+                int col = included[positions[k]];
+                ColumnState bound = Math.abs(this.getLowerBound(col)) <= Math.abs(this.getUpperBound(col)) ? ColumnState.LOWER : ColumnState.UPPER;
+                this.exchange(positions[k], bound, myFirstLogical + rows[k]);
+            }
+
+            myInvBasis.reset(myConstraintsCSC, included);
+        }
+
+        if (myInvBasis.isSingular()) {
+            return false;
+        }
+
+        this.updateDualsAndReducedCosts();
+        this.refreshBasicSolution();
+
+        return true;
+    }
+
     @Override
     void resetBasis(final int[] basis) {
 
@@ -854,28 +1115,6 @@ final class RevisedStore extends SimplexStore {
             if (delta != ZERO) {
                 this.updateBasicSolution(col, delta);
             }
-        }
-    }
-
-    @Override
-    void setupClassicPhase1Objective() {
-
-        int base = structure.nbIdty;
-
-        if (myPhase1Objective == null) {
-            myPhase1Objective = RevisedStore.newRow(myObjective.size());
-        }
-
-        int nbVariables = structure.countVariables();
-
-        for (int j = 0; j < nbVariables; j++) {
-            double sum = ZERO;
-            for (int k = myConstraintsCSC.pointers[j], limit = myConstraintsCSC.pointers[j + 1]; k < limit; k++) {
-                if (myConstraintsCSC.indices[k] >= base) {
-                    sum += myConstraintsCSC.values[k];
-                }
-            }
-            myPhase1Objective.set(j, -sum);
         }
     }
 

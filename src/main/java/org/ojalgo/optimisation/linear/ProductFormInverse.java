@@ -261,7 +261,7 @@ final class ProductFormInverse implements BasisRepresentation {
         }
         myFactors.clear();
 
-        myRoot.decompose(matrix.columns(included).transpose());
+        myRoot.decompose(BasisRepresentation.basis(matrix, included).transpose());
     }
 
     /**
@@ -272,7 +272,7 @@ final class ProductFormInverse implements BasisRepresentation {
 
         double[] column = myArrayPool.borrow();
 
-        matrix.supplyTo(enterColumn, column);
+        BasisRepresentation.supplyColumn(matrix, enterColumn, column);
 
         this.ftran(column);
 

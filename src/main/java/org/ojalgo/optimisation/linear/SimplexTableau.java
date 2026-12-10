@@ -354,6 +354,7 @@ abstract class SimplexTableau extends SimplexStore implements Access2D<Double>, 
                 shifts = myCachedScaledShifts;
             }
             TableauCutGenerator.applyShiftBackConversion(eq, excluded, lowers, uppers, shifts, atUpper, structure.countModelVariables());
+            this.complementSlacksAtUpper(eq, lowers, uppers, atUpper);
         }
 
         return eq;
@@ -509,6 +510,59 @@ abstract class SimplexTableau extends SimplexStore implements Access2D<Double>, 
     }
 
     /**
+     * The RHS is B<sup>-1</sup>(b - sum(a<sub>j</sub> s<sub>j</sub>)), where b is the original RHS and
+     * s<sub>j</sub> the shifts of the columns. The pivots and shifts maintain it incrementally, and so it
+     * accumulates the rounding errors of all of them – large when large shifts came and went. Here it is
+     * recomputed from b, the columns of the initial identity basis (now B<sup>-1</sup>) and the tableau
+     * columns of the shifted non-basic variables. The shifts of the basic variables are removed first, so
+     * that their values are the RHS. The objective's RHS and the value shift are reset to match, -yb and
+     * sum(d<sub>j</sub> s<sub>j</sub>), where y is the dual solution (the negated reduced costs of the
+     * identity columns) and d<sub>j</sub> the reduced costs. Not during phase 1, which has its own objective
+     * (also when that is a perturbed copy of the original).
+     */
+    @Override
+    final void recomputeBasicSolution() {
+
+        if (myOriginalRHS == null || this.isPhase1()) {
+            return;
+        }
+
+        for (int i = 0; i < m; i++) {
+            int j = included[i];
+            double shift = mySolutionShift[j];
+            if (shift != ZERO) {
+                this.shiftBounds(j, -shift);
+                mySolutionShift[j] = ZERO;
+            }
+        }
+
+        double[] weights = new double[n];
+        double valueShift = ZERO;
+
+        for (int je = 0; je < excluded.length; je++) {
+            int j = excluded[je];
+            double shift = mySolutionShift[j];
+            if (shift != ZERO) {
+                weights[j] = -shift;
+                valueShift += this.getCost(j) * shift;
+            }
+        }
+
+        int base = n - m;
+        double objective = ZERO;
+        for (int i = 0; i < m; i++) {
+            double rhs = myOriginalRHS[i];
+            weights[base + i] += rhs;
+            objective += this.getCost(base + i) * rhs;
+        }
+
+        this.resetRHS(weights, objective);
+
+        myValueShift = valueShift;
+        this.invalidateCachedScaledShifts();
+    }
+
+    /**
      * Unused, and unsound: re-pivots the rows in the order of the given basis, which fails when a wanted
      * column is basic in another row, and loses the upper-bound shifts.
      */
@@ -521,6 +575,29 @@ abstract class SimplexTableau extends SimplexStore implements Access2D<Double>, 
             this.doPivot(i, newBasis[i]);
         }
     }
+
+    /**
+     * The column's shift is removed first. It is the sum of all the shifts the column has had, and if some
+     * were large – a provisional bound, see {@link SimplexSolver#placeAtProvisionalBound(int, double)} – it
+     * has lost the low order digits of the bound the variable is at. Then the bounds are set without a shift,
+     * and the variable is shifted to its (new) bound exactly.
+     */
+    @Override
+    final void resetBounds(final int col, final double lower, final double upper) {
+
+        double shift = mySolutionShift[col];
+        if (shift != ZERO) {
+            this.shiftColumn(col, -shift);
+        }
+
+        super.resetBounds(col, lower, upper);
+    }
+
+    /**
+     * Sets the RHS of each constraint row to the dot product of that row with the weights, and the RHS of the
+     * (phase 2) objective row to the given value.
+     */
+    abstract void resetRHS(double[] weights, double objective);
 
     @Override
     void setToLower(final int col) {
@@ -538,11 +615,6 @@ abstract class SimplexTableau extends SimplexStore implements Access2D<Double>, 
         if (ub != ZERO) {
             this.shiftColumn(col, ub);
         }
-    }
-
-    @Override
-    final void setupClassicPhase1Objective() {
-        // Happens while the tableau is initially built
     }
 
     final Primitive1D sliceBodyColumn(final int col) {

@@ -24,6 +24,7 @@ package org.ojalgo.optimisation.integer;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map.Entry;
@@ -52,6 +53,45 @@ import org.ojalgo.type.context.NumberContext;
 final class MIRSeparator extends NodeSolver.Separator {
 
     private static final NumberContext ACCURACY = NumberContext.of(8);
+    private static final byte COMPLEMENT = 1;
+    private static final byte KEEP = 2;
+    /**
+     * Relative to the magnitudes involved, a margin far beyond the rounding errors of
+     * {@link #decideComplement(Variable, Optimisation.Result, int)}.
+     */
+    private static final double MARGIN = 1.0E-12;
+
+    /**
+     * The same decision as {@link #shouldComplement(Variable, BigDecimal, BigDecimal)} with the LP value of
+     * the variable: whether it is in the upper half of its range. Decided in double precision when the value
+     * is clearly on one side of the midpoint (2·value compared to upper + lower), otherwise exactly.
+     */
+    private static boolean decideComplement(final Variable variable, final Optimisation.Result solution, final int index) {
+
+        if (!variable.isUpperLimitSet()) {
+            return false;
+        }
+
+        BigDecimal lower = variable.getLowerLimit();
+        double lo = lower.doubleValue();
+        double up = variable.getUpperLimit().doubleValue();
+        double value = solution.doubleValue(index);
+
+        if (up > lo) {
+            double difference = 2.0 * value - (up + lo);
+            double margin = MARGIN * (Math.abs(value) + Math.abs(up) + Math.abs(lo));
+            if (difference > margin) {
+                return true;
+            }
+            if (difference < -margin) {
+                return false;
+            }
+        } else if (up < lo) {
+            return false;
+        }
+
+        return MIRSeparator.shouldComplement(variable, solution.get(index), lower);
+    }
 
     /**
      * The efficacy the MIR cut of this constraint would have, derived in double precision before the exact
@@ -177,8 +217,24 @@ final class MIRSeparator extends NodeSolver.Separator {
         return false;
     }
 
+    /**
+     * Per model variable, whether it is complemented ({@link #COMPLEMENT}, {@link #KEEP} or 0 if not yet
+     * decided) at the LP solution of this call. A variable is in several constraints, and the decision is
+     * needed both for the right-hand side and for the cut coefficients.
+     */
+    private byte[] myComplement = new byte[0];
+
     MIRSeparator() {
         super();
+    }
+
+    private boolean isComplemented(final ExpressionsBasedModel model, final Optimisation.Result solution, final int index) {
+        byte state = myComplement[index];
+        if (state == 0) {
+            state = MIRSeparator.decideComplement(model.getVariable(index), solution, index) ? COMPLEMENT : KEEP;
+            myComplement[index] = state;
+        }
+        return state == COMPLEMENT;
     }
 
     /**
@@ -219,6 +275,38 @@ final class MIRSeparator extends NodeSolver.Separator {
     }
 
     /**
+     * The right-hand side, and the coefficients, negated if negate, with each variable shifted to the bound
+     * it is measured from: the upper bound if complemented, see
+     * {@link #isComplemented(ExpressionsBasedModel, Optimisation.Result, int)}, otherwise the lower.
+     *
+     * @return The shifted right-hand side, or null if a variable has no lower limit
+     */
+    private BigDecimal shiftedRHS(final CutRound round, final Expression constraint, final BigDecimal rhs, final boolean negate) {
+
+        ExpressionsBasedModel model = round.model;
+
+        BigDecimal retVal = negate ? rhs.negate() : rhs;
+
+        for (Entry<IntIndex, BigDecimal> entry : constraint.getLinearEntrySet()) {
+            int idx = entry.getKey().index;
+            Variable variable = model.getVariable(idx);
+            BigDecimal coeff = negate ? entry.getValue().negate() : entry.getValue();
+
+            if (!variable.isLowerLimitSet()) {
+                return null;
+            }
+
+            if (this.isComplemented(model, round.solution, idx)) {
+                retVal = retVal.subtract(coeff.multiply(variable.getUpperLimit()));
+            } else {
+                retVal = retVal.subtract(coeff.multiply(variable.getLowerLimit()));
+            }
+        }
+
+        return retVal;
+    }
+
+    /**
      * MIR from an equality constraint using the GMI-style ≥ 1 formula.
      */
     private boolean tryEquality(final CutRound round, final Expression constraint) {
@@ -232,24 +320,9 @@ final class MIRSeparator extends NodeSolver.Separator {
         }
 
         BigDecimal fractionality = BigDecimal.valueOf(round.configuration.fractionality);
-        BigDecimal effectiveRHS = rhs;
-
-        for (Entry<IntIndex, BigDecimal> entry : constraint.getLinearEntrySet()) {
-            int idx = entry.getKey().index;
-            Variable variable = model.getVariable(idx);
-            BigDecimal coeff = entry.getValue();
-
-            if (!variable.isLowerLimitSet()) {
-                return false;
-            }
-            BigDecimal lower = variable.getLowerLimit();
-            BigDecimal value = solution.get(idx);
-
-            if (MIRSeparator.shouldComplement(variable, value, lower)) {
-                effectiveRHS = effectiveRHS.subtract(coeff.multiply(variable.getUpperLimit()));
-            } else {
-                effectiveRHS = effectiveRHS.subtract(coeff.multiply(lower));
-            }
+        BigDecimal effectiveRHS = this.shiftedRHS(round, constraint, rhs, false);
+        if (effectiveRHS == null) {
+            return false;
         }
 
         BigDecimal f0 = MIRSeparator.fraction(effectiveRHS);
@@ -271,10 +344,9 @@ final class MIRSeparator extends NodeSolver.Separator {
             int idx = entry.getKey().index;
             Variable variable = model.getVariable(idx);
             BigDecimal origCoeff = entry.getValue();
-            BigDecimal value = solution.get(idx);
             BigDecimal lower = variable.getLowerLimit();
 
-            boolean complement = MIRSeparator.shouldComplement(variable, value, lower);
+            boolean complement = this.isComplemented(model, solution, idx);
             BigDecimal cj = complement ? origCoeff.negate() : origCoeff;
 
             BigDecimal mirCoeff;
@@ -347,24 +419,9 @@ final class MIRSeparator extends NodeSolver.Separator {
         BigDecimal fractionality = BigDecimal.valueOf(round.configuration.fractionality);
         boolean negate = !useUpper;
 
-        BigDecimal effectiveRHS = negate ? rhs.negate() : rhs;
-
-        for (Entry<IntIndex, BigDecimal> entry : constraint.getLinearEntrySet()) {
-            int idx = entry.getKey().index;
-            Variable variable = model.getVariable(idx);
-            BigDecimal coeff = negate ? entry.getValue().negate() : entry.getValue();
-            BigDecimal value = solution.get(idx);
-
-            if (!variable.isLowerLimitSet()) {
-                return false;
-            }
-            BigDecimal lower = variable.getLowerLimit();
-
-            if (MIRSeparator.shouldComplement(variable, value, lower)) {
-                effectiveRHS = effectiveRHS.subtract(coeff.multiply(variable.getUpperLimit()));
-            } else {
-                effectiveRHS = effectiveRHS.subtract(coeff.multiply(lower));
-            }
+        BigDecimal effectiveRHS = this.shiftedRHS(round, constraint, rhs, negate);
+        if (effectiveRHS == null) {
+            return false;
         }
 
         BigDecimal f0 = MIRSeparator.fraction(effectiveRHS);
@@ -387,10 +444,9 @@ final class MIRSeparator extends NodeSolver.Separator {
             int idx = entry.getKey().index;
             Variable variable = model.getVariable(idx);
             BigDecimal origCoeff = negate ? entry.getValue().negate() : entry.getValue();
-            BigDecimal value = solution.get(idx);
             BigDecimal lower = variable.getLowerLimit();
 
-            boolean complement = MIRSeparator.shouldComplement(variable, value, lower);
+            boolean complement = this.isComplemented(model, solution, idx);
             BigDecimal cj = complement ? origCoeff.negate() : origCoeff;
 
             BigDecimal mirCoeff;
@@ -450,6 +506,13 @@ final class MIRSeparator extends NodeSolver.Separator {
         this.beginRound(round);
 
         ExpressionsBasedModel model = round.model;
+
+        int nbVariables = model.countVariables();
+        if (myComplement.length < nbVariables) {
+            myComplement = new byte[nbVariables];
+        } else {
+            Arrays.fill(myComplement, (byte) 0);
+        }
         List<Expression> expressions = new ArrayList<>(model.getExpressions());
 
         for (Expression constraint : expressions) {

@@ -23,6 +23,7 @@ package org.ojalgo.optimisation.convex;
 
 import static org.ojalgo.function.constant.PrimitiveMath.*;
 
+import java.util.Arrays;
 import java.util.function.Supplier;
 
 import org.ojalgo.array.ArrayR064;
@@ -36,6 +37,7 @@ import org.ojalgo.matrix.store.R064Store;
 import org.ojalgo.optimisation.Optimisation;
 import org.ojalgo.scalar.PrimitiveScalar;
 import org.ojalgo.structure.Access1D;
+import org.ojalgo.type.context.NumberContext;
 
 /**
  * Null-Space Projection for Convex Optimisation Problems with Equality Constraints.
@@ -51,6 +53,16 @@ import org.ojalgo.structure.Access1D;
  * denser than the original, which can impact solver performance.
  */
 class NullSpaceProjection {
+
+    private static final NumberContext FEASIBILITY = NumberContext.of(12, 8);
+    /**
+     * An inequality constraint is implied by the equality constraints when its row is (numerically) in their
+     * row space: the norm of its projection onto the null space, [a]<sup>T</sup>[Z], is at most this factor
+     * times the norm of the row. Then it is the constant [a]<sup>T</sup>[x0] ≤ b, and with rounding errors a
+     * row of noise in the reduced problem - always active, blocking every step, and making the KKT system
+     * singular when included.
+     */
+    private static final double IMPLIED = 1E-12;
 
     /**
      * Reduces the given convex optimisation problem by eliminating equality constraints using null-space
@@ -84,11 +96,17 @@ class NullSpaceProjection {
         return new NullSpaceProjection(fullModel, decomposition, Z, x0);
     }
 
-    private final ConvexData<Double> myOriginal;
     private final QR<Double> myDecomposition;
-    private final MatrixStore<Double> myZ;
-    private final MatrixStore<Double> myX0;
+    private transient boolean myImpliedViolated = false;
+    /**
+     * The inequality constraints of the original problem that are kept in the reduced problem, in order.
+     * Those implied by the equality constraints are left out.
+     */
+    private transient int[] myKept = null;
+    private final ConvexData<Double> myOriginal;
     private transient ConvexData<Double> myReduced = null;
+    private final MatrixStore<Double> myX0;
+    private final MatrixStore<Double> myZ;
 
     NullSpaceProjection(final ConvexData<Double> original, final QR<Double> decomposition, final MatrixStore<Double> Z, final MatrixStore<Double> x0) {
 
@@ -115,7 +133,6 @@ class NullSpaceProjection {
 
             int nbRedVars = nbOrgVars - rank;
             int nbRedEqus = 0;
-            int nbRedInes = nbOrgInes;
 
             ConvexObjectiveFunction<Double> orgObj = myOriginal.getObjective();
             PhysicalStore<Double> orgQ = orgObj.quadratic();
@@ -127,19 +144,50 @@ class NullSpaceProjection {
             MatrixStore<Double> redQ = tmpQ.add(tmpQ.transpose()).multiply(HALF);
             MatrixStore<Double> redC = tmpZt.multiply(orgC.subtract(orgQ.multiply(myX0)));
 
+            double[][] redRows = new double[nbOrgInes][];
+            double[] redRHS = new double[nbOrgInes];
+            int[] kept = new int[nbOrgInes];
+            int nbRedInes = 0;
+
+            for (int i = 0; i < nbOrgInes; i++) {
+
+                SparseArray<Double> row = myOriginal.getAI(i);
+                double rhs = myOriginal.getBI(i);
+                double slack = rhs - row.dot(myX0);
+
+                double[] redRow = new double[nbRedVars];
+                double redNorm2 = ZERO;
+                for (int j = 0; j < nbRedVars; j++) {
+                    redRow[j] = row.dot(myZ.sliceColumn(j));
+                    redNorm2 += redRow[j] * redRow[j];
+                }
+
+                if (redNorm2 <= IMPLIED * IMPLIED * row.dot(row)) {
+                    if (slack < -FEASIBILITY.error(rhs)) {
+                        myImpliedViolated = true;
+                    }
+                } else {
+                    redRows[nbRedInes] = redRow;
+                    redRHS[nbRedInes] = slack;
+                    kept[nbRedInes] = i;
+                    nbRedInes++;
+                }
+            }
+
+            myKept = Arrays.copyOf(kept, nbRedInes);
+
             myReduced = new ConvexData<>(false, R064Store.FACTORY, nbRedVars, nbRedEqus, nbRedInes);
 
             ConvexObjectiveFunction<Double> redObj = myReduced.getObjective();
             redObj.quadratic().fillMatching(redQ);
             redObj.linear().fillMatching(redC);
 
-            for (int i = 0; i < nbOrgInes; i++) {
-                SparseArray<Double> row = myOriginal.getAI(i);
-                myReduced.setBI(i, myOriginal.getBI(i) - row.dot(myX0));
+            for (int k = 0; k < nbRedInes; k++) {
+                myReduced.setBI(k, redRHS[k]);
                 for (int j = 0; j < nbRedVars; j++) {
-                    double sum = row.dot(myZ.sliceColumn(j));
-                    if (!PrimitiveScalar.isSmall(ONE, sum)) {
-                        myReduced.setAI(i, j, sum);
+                    double value = redRows[k][j];
+                    if (!PrimitiveScalar.isSmall(ONE, value)) {
+                        myReduced.setAI(k, j, value);
                     }
                 }
             }
@@ -154,6 +202,15 @@ class NullSpaceProjection {
      */
     boolean isFullRowRank() {
         return myDecomposition.getRank() == myOriginal.countEqualityConstraints();
+    }
+
+    /**
+     * Is any of the inequality constraints implied by the equality constraints (left out of the reduced
+     * problem) violated? Then the problem is infeasible, or the projection inaccurate.
+     */
+    boolean isImpliedViolated() {
+        this.getReduced();
+        return myImpliedViolated;
     }
 
     /**
@@ -217,10 +274,10 @@ class NullSpaceProjection {
         PhysicalStore<Double> lambdaI = null;
         if (nbOrgInes > 0 && reducedlState.getDualSolution().map(Supplier::get).isPresent()) {
             Access1D<?> yI = reducedlState.getDualSolution().map(Supplier::get).get();
-            int copyLen = Math.min(nbOrgInes, yI.size());
+            int copyLen = Math.min(myKept.length, yI.size());
             lambdaI = R064Store.FACTORY.make(nbOrgInes, 1);
-            for (int i = 0; i < copyLen; i++) {
-                lambdaI.set(i, yI.doubleValue(i));
+            for (int k = 0; k < copyLen; k++) {
+                lambdaI.set(myKept[k], yI.doubleValue(k));
             }
             // Subtract AI^T * lambdaI
             MatrixStore<Double> aitLambda = myOriginal.getAI().transpose().multiply(lambdaI);

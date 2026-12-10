@@ -45,7 +45,7 @@ class NullSpaceASS extends ConvexSolver {
 
         NullSpaceProjection projection = NullSpaceProjection.reduce(myOriginal);
 
-        if (!projection.isFullRowRank() || projection.isReducedHessianNegligible(options.convex().smallDiagonal())) {
+        if (!projection.isFullRowRank() || projection.isReducedHessianNegligible(options.convex().smallDiagonal()) || projection.isImpliedViolated()) {
             // Linearly dependent equality constraints (no well defined null space), or effectively an LP in the null
             // space of the equality constraints - solve the original problem instead
             Optimisation.Result result = BasePrimitiveSolver.newSolver(myOriginal, options).solve(kickStarter);

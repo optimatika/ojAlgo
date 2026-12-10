@@ -614,32 +614,29 @@ public abstract class ConvexSolver extends GenericSolver {
     public static final class ModelIntegration extends ExpressionsBasedModel.Integration<ConvexSolver> {
 
         /**
-         * Are there both equality and inequality constraints (not counting variable bounds), so that the
-         * active set solver would eliminate the equality constraints using a null space projection?
+         * The number of elements in the quadratic part of the objective function – both Q[i,j] and Q[j,i]
+         * when the model has both, as it has when parsed from a file.
          */
-        private static boolean isProjected(final ExpressionsBasedModel model) {
+        private static int countQuadraticElements(final ExpressionsBasedModel model) {
 
-            if (Boolean.FALSE.equals(model.options.convex().getProjection())) {
-                return false;
+            int retVal = 0;
+
+            for (Expression expression : model.getExpressions()) {
+                if (expression.isObjective()) {
+                    retVal += expression.getQuadraticKeySet().size();
+                }
             }
 
-            int nbVars = model.getFreeVariables().size();
-            int nbEqus = (int) model.constraints().filter(c -> c.isEqualityConstraint() && !c.isAnyQuadraticFactorNonZero()).count();
-
-            if (nbEqus <= 0 || nbEqus >= nbVars || !BasePrimitiveSolver.isProjectionPreferred(nbVars, nbEqus)) {
-                return false;
-            }
-
-            return model.constraints()
-                    .anyMatch(c -> !c.isEqualityConstraint() && !c.isAnyQuadraticFactorNonZero() && (c.isLowerConstraint() || c.isUpperConstraint()));
+            return retVal;
         }
 
         /**
-         * Unless an algorithm is specified, the active set solver is used for small models, for models with
-         * many more constraints than variables, and for models with both equality and inequality constraints
-         * (not counting variable bounds) where it would eliminate the equality constraints using a null space
-         * projection. ADMM is used for the others. For models that are not too large, the other algorithm is
-         * used as fallback, if the chosen one ends without a solution.
+         * Unless an algorithm is specified, the active set solver is used for models with many more
+         * constraints than variables, for models with more constraints than variables unless there are many
+         * variables, and for small models with few elements in the quadratic part of the objective function –
+         * those are typically LP-like, and ADMM often fails to converge on those. ADMM is used for the
+         * others. The other algorithm is used as fallback, if the chosen one ends without a solution – the
+         * active set solver only for models with not too many variables, as it is dense.
          */
         @Override
         public ConvexSolver build(final ExpressionsBasedModel model) {
@@ -652,12 +649,12 @@ public abstract class ConvexSolver extends GenericSolver {
                 int n = model.countVariables();
                 int m = model.countExpressions();
 
-                fallback = m <= 2_002 && n <= 2_002;
-
-                if (m > 10 * n || m + n < 826 || ModelIntegration.isProjected(model)) {
+                if (m > 10 * n || (m > n && n < 1_000) || (m + n < 826 && ModelIntegration.countQuadraticElements(model) < 300)) {
                     algorithm = Algorithm.ACTIVE_SET;
+                    fallback = true;
                 } else {
                     algorithm = Algorithm.ADMM;
+                    fallback = n <= 2_002;
                 }
             }
 

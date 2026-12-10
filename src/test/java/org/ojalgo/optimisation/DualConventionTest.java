@@ -201,6 +201,11 @@ public class DualConventionTest extends OptimisationTests {
         return reducedGradient;
     }
 
+    private static void configureDualRevised(final Optimisation.Options options) {
+        options.linear().dual();
+        options.sparse = Boolean.TRUE;
+    }
+
     /**
      * The sum of the dual values reported with the constraint (a range constraint may be reported as two
      * rows, its lower and its upper limit).
@@ -407,11 +412,17 @@ public class DualConventionTest extends OptimisationTests {
      * The integrations that return an infeasibility certificate for the infeasible problem.
      */
     protected List<KeyValue<String, ExpressionsBasedModel.Integration<?>>> getCertifyingIntegrations() {
-        return List.of(KeyValue.of("dual", LinearSolver.INTEGRATION.withOptionsModifier(options -> options.linear().dual())));
+        return List.of(KeyValue.of("dual", LinearSolver.INTEGRATION.withOptionsModifier(options -> options.linear().dual())),
+                KeyValue.of("dual revised", LinearSolver.INTEGRATION.withOptionsModifier(DualConventionTest::configureDualRevised)));
     }
 
+    /**
+     * The dual simplex is tested with the dense tableau (the default for these small models) and with the
+     * revised store.
+     */
     protected List<KeyValue<String, ExpressionsBasedModel.Integration<?>>> getLinearIntegrations() {
         return List.of(KeyValue.of("dual", LinearSolver.INTEGRATION.withOptionsModifier(options -> options.linear().dual())),
+                KeyValue.of("dual revised", LinearSolver.INTEGRATION.withOptionsModifier(DualConventionTest::configureDualRevised)),
                 KeyValue.of("primal", LinearSolver.INTEGRATION.withOptionsModifier(options -> options.linear().primal())));
     }
 

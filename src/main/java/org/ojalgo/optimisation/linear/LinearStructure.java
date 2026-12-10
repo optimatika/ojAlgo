@@ -41,7 +41,18 @@ final class LinearStructure implements ExpressionsBasedModel.EntityMap {
      * first and then the equalities, each in the order they were added. Null otherwise.
      */
     int[] builderRows = null;
+    /**
+     * For a problem built from a model: the column singletons substituted out, see {@link ColumnSingletons}.
+     * Null if none were.
+     */
+    ColumnSingletons columnSingletons = null;
     final ConstraintsMetaData constraints;
+    /**
+     * The number of rows added after the others, see {@link #withRows(int)}: inequalities, each with a slack
+     * variable of its own, after all other variables. Their slacks are basic when they are added, and are not
+     * artificial.
+     */
+    final int nbAdded;
     /**
      * The number of artificial variables
      */
@@ -87,10 +98,34 @@ final class LinearStructure implements ExpressionsBasedModel.EntityMap {
         nbSlck = varsSlk;
         nbIdty = varsEye;
         nbArti = constrIn + constrEq - varsEye;
+        nbAdded = 0;
 
         if (this.countConstraints() != this.countVariablesIncluded()) {
             throw new IllegalStateException();
         }
+    }
+
+    /**
+     * See {@link #withRows(int)}
+     */
+    private LinearStructure(final LinearStructure base, final int nbRows) {
+
+        builderRows = base.builderRows;
+        columnSingletons = base.columnSingletons;
+
+        positivePartVariables = base.positivePartVariables;
+        negativePartVariables = base.negativePartVariables;
+        constraints = base.constraints.withAdditional(nbRows);
+
+        nbInes = base.nbInes;
+        nbEqus = base.nbEqus;
+
+        nbVars = base.nbVars;
+        nbNegs = base.nbNegs;
+        nbSlck = base.nbSlck;
+        nbIdty = base.nbIdty;
+        nbArti = base.nbArti;
+        nbAdded = base.nbAdded + nbRows;
     }
 
     LinearStructure(final int nbConstraints, final int nbVariables) {
@@ -104,7 +139,7 @@ final class LinearStructure implements ExpressionsBasedModel.EntityMap {
 
     @Override
     public int countConstraints() {
-        return nbInes + nbEqus;
+        return nbInes + nbEqus + nbAdded;
     }
 
     @Override
@@ -114,7 +149,7 @@ final class LinearStructure implements ExpressionsBasedModel.EntityMap {
 
     @Override
     public int countInequalityConstraints() {
-        return nbInes;
+        return nbInes + nbAdded;
     }
 
     @Override
@@ -122,14 +157,19 @@ final class LinearStructure implements ExpressionsBasedModel.EntityMap {
         return nbVars + nbNegs;
     }
 
+    /**
+     * With rows added, see {@link #withRows(int)}, the logical variables of all rows count as slack
+     * variables, also the artificial variables of the equality rows before them. Then slack variable i is
+     * that of row i, and column {@link #countModelVariables()} + i.
+     */
     @Override
     public int countSlackVariables() {
-        return nbSlck + nbIdty;
+        return nbAdded > 0 ? nbSlck + nbIdty + nbArti + nbAdded : nbSlck + nbIdty;
     }
 
     @Override
     public int countVariables() {
-        return nbVars + nbNegs + nbSlck + nbIdty;
+        return this.countModelVariables() + this.countSlackVariables();
     }
 
     @Override
@@ -141,8 +181,8 @@ final class LinearStructure implements ExpressionsBasedModel.EntityMap {
             return false;
         }
         LinearStructure other = (LinearStructure) obj;
-        return Objects.equals(constraints, other.constraints) && nbArti == other.nbArti && nbEqus == other.nbEqus && nbIdty == other.nbIdty
-                && nbInes == other.nbInes && nbNegs == other.nbNegs && nbSlck == other.nbSlck && nbVars == other.nbVars
+        return Objects.equals(constraints, other.constraints) && nbAdded == other.nbAdded && nbArti == other.nbArti && nbEqus == other.nbEqus
+                && nbIdty == other.nbIdty && nbInes == other.nbInes && nbNegs == other.nbNegs && nbSlck == other.nbSlck && nbVars == other.nbVars
                 && Arrays.equals(negativePartVariables, other.negativePartVariables) && Arrays.equals(positivePartVariables, other.positivePartVariables);
     }
 
@@ -162,7 +202,7 @@ final class LinearStructure implements ExpressionsBasedModel.EntityMap {
         int result = 1;
         result = prime * result + Arrays.hashCode(negativePartVariables);
         result = prime * result + Arrays.hashCode(positivePartVariables);
-        return prime * result + Objects.hash(constraints, nbArti, nbEqus, nbIdty, nbInes, nbNegs, nbSlck, nbVars);
+        return prime * result + Objects.hash(constraints, nbAdded, nbArti, nbEqus, nbIdty, nbInes, nbNegs, nbSlck, nbVars);
     }
 
     @Override
@@ -257,11 +297,11 @@ final class LinearStructure implements ExpressionsBasedModel.EntityMap {
      * The number of basic variables.
      */
     int countVariablesIncluded() {
-        return nbIdty + nbArti;
+        return nbIdty + nbArti + nbAdded;
     }
 
     int countVariablesTotally() {
-        return nbVars + nbNegs + nbSlck + nbIdty + nbArti;
+        return nbVars + nbNegs + nbSlck + nbIdty + nbArti + nbAdded;
     }
 
     /**
@@ -290,8 +330,13 @@ final class LinearStructure implements ExpressionsBasedModel.EntityMap {
         return nbArti > 0;
     }
 
+    /**
+     * Also true for indices outside the range of the variables. The slacks of rows added with
+     * {@link #withRows(int)} come after the artificial variables, and are not.
+     */
     boolean isArtificialVariable(final int variableIndex) {
-        return variableIndex < 0 || variableIndex >= this.countVariables();
+        int first = nbVars + nbNegs + nbSlck + nbIdty;
+        return variableIndex < 0 || variableIndex >= first && variableIndex < first + nbArti || variableIndex >= first + nbArti + nbAdded;
     }
 
     boolean isFullSetOfArtificials() {
@@ -304,6 +349,22 @@ final class LinearStructure implements ExpressionsBasedModel.EntityMap {
 
     void setObjectiveAdjustmentFactor(final double multiplierScale) {
         constraints.setMultiplierScale(multiplierScale);
+    }
+
+    /**
+     * A new structure: this with rows added after the others, see {@link #nbAdded}. The constraint map
+     * entries of those rows are to be set. This instance is left unchanged.
+     *
+     * @throws IllegalStateException If there are slack variables that are not identity, then the slack
+     *                               variable of row i is not column {@link #countModelVariables()} + i
+     */
+    LinearStructure withRows(final int nbRows) {
+
+        if (nbSlck != 0) {
+            throw new IllegalStateException("The slack variable of row i must be column countModelVariables() + i!");
+        }
+
+        return new LinearStructure(this, nbRows);
     }
 
 }

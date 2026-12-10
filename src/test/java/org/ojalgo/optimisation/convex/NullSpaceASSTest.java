@@ -8,9 +8,11 @@ import org.ojalgo.matrix.store.R064Store;
 import org.ojalgo.matrix.store.RawStore;
 import org.ojalgo.optimisation.Expression;
 import org.ojalgo.optimisation.ExpressionsBasedModel;
+import org.ojalgo.optimisation.ModelFileTest;
 import org.ojalgo.optimisation.Optimisation;
 import org.ojalgo.optimisation.Optimisation.Result;
 import org.ojalgo.optimisation.Variable;
+import org.ojalgo.optimisation.linear.LinearSolver;
 import org.ojalgo.type.context.NumberContext;
 
 /**
@@ -55,6 +57,36 @@ public class NullSpaceASSTest extends OptimisationConvexTests {
         obj.weight(1.0); // minimise
 
         return model;
+    }
+
+    /**
+     * Maros-Meszaros QSCORPIO (optimal value 1880.5096). The equality constraints fix 30 variables at 0,
+     * their lower bounds, and those bounds are then implied by the equality constraints. Projected onto the
+     * null space their rows are 0, or rounding errors, and always active – they blocked every step. Solved as
+     * the benchmark does, the solver stopped at the iterations limit with value 6146. Started from a vertex
+     * of the feasible region it reported OPTIMAL with value 1977, without having taken the last step.
+     */
+    @Test
+    public void testImpliedInequalities() {
+
+        NumberContext accuracy = NumberContext.of(7);
+
+        ExpressionsBasedModel model = ModelFileTest.makeModel("marosmeszaros", "QSCORPIO.SIF", false).simplify();
+        model.options.convex().algorithm(ConvexSolver.Algorithm.ACTIVE_SET);
+        model.options.convex().projection(Boolean.TRUE);
+        model.options.sparse = Boolean.FALSE;
+
+        Result result = model.minimise(ConvexSolver.INTEGRATION);
+
+        TestUtils.assertTrue(result.getState().isOptimal());
+        TestUtils.assertEquals(1880.5096, result.getValue(), accuracy);
+
+        ConvexData<Double> data = ConvexSolver.copy(model, R064Store.FACTORY);
+        Result vertex = LinearSolver.solve(ConvexSolver.copy(model, R064Store.FACTORY), model.options, true);
+        Result fromVertex = new NullSpaceASS(model.options, data).solve(vertex.withState(Optimisation.State.FEASIBLE));
+
+        TestUtils.assertTrue(fromVertex.getState().isOptimal());
+        TestUtils.assertEquals(1880.5096, fromVertex.getValue(), accuracy);
     }
 
     /**

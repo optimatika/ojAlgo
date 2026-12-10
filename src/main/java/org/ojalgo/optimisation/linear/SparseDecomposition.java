@@ -96,6 +96,15 @@ final class SparseDecomposition implements BasisRepresentation {
         return myDim;
     }
 
+    /**
+     * The pivots smaller than {@link #PIVOT_TOLERANCE}, see
+     * {@link SparseLU#getSmallPivots(double, int[], int[])}.
+     */
+    @Override
+    public int getDeficiency(final int[] positions, final int[] rows) {
+        return myLU.getSmallPivots(PIVOT_TOLERANCE, rows, positions);
+    }
+
     @Override
     public int getRowDim() {
         return myDim;

@@ -63,7 +63,7 @@ final class DenseTableau extends SimplexTableau {
         @Override
         protected void doAfterUpdate(final DenseTableau tableau) {
 
-            tableau.scaleBounds(primal.inverse);
+            tableau.scaleBounds(this);
 
             tableau.recomputePhase1Objective();
         }
@@ -538,6 +538,19 @@ final class DenseTableau extends SimplexTableau {
     @Override
     void removePhase1() {
         myPhase1Row = null;
+    }
+
+    @Override
+    void resetRHS(final double[] weights, final double objective) {
+        for (int i = 0; i < m; i++) {
+            double[] row = myTableau[i];
+            double sum = ZERO;
+            for (int j = 0; j < n; j++) {
+                sum += row[j] * weights[j];
+            }
+            row[n] = sum;
+        }
+        myTableau[m][n] = objective;
     }
 
     @Override

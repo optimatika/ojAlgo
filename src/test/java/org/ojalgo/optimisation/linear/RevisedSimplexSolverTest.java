@@ -577,6 +577,9 @@ public class RevisedSimplexSolverTest extends OptimisationLinearTests {
 
     /**
      * https://people.math.carleton.ca/~kcheung/math/notes/MATH5801/05/5_1_simplex.html
+     * <p>
+     * Every x = (0, t, 2, 2 - t), with t between 0 and 2, is optimal with value 4. The primal variants start
+     * from the basis {0, 1} and reach t = 2, as in the notes. The phased variants may reach any of them.
      */
     @Test
     public void testPrimalCarletonKcheung() {
@@ -585,7 +588,17 @@ public class RevisedSimplexSolverTest extends OptimisationLinearTests {
 
         Optimisation.Result expected = Result.of(State.OPTIMAL, 0.0, 2.0, 2.0, 0.0);
 
-        RevisedSimplexSolverTest.doTestPhasedVariants(builder, expected);
+        for (Function<LinearStructure, SimplexStore> factory : OptimisationLinearTests.STORE_FACTORIES) {
+
+            Result actual = builder.newSimplexStore(factory).newPhasedSimplexSolver(new Optimisation.Options()).solve();
+
+            TestUtils.assertEquals(State.OPTIMAL, actual.getState());
+            TestUtils.assertEquals(4.0, actual.getValue());
+            TestUtils.assertEquals(0.0, actual.doubleValue(0));
+            TestUtils.assertEquals(2.0, actual.doubleValue(1) + actual.doubleValue(3));
+            TestUtils.assertEquals(2.0, actual.doubleValue(2));
+            TestUtils.assertTrue(actual.doubleValue(1) >= 0.0 && actual.doubleValue(3) >= 0.0);
+        }
 
         RevisedSimplexSolverTest.doTestPrimalVariants(builder, expected, 0, 1);
     }
@@ -703,6 +716,34 @@ public class RevisedSimplexSolverTest extends OptimisationLinearTests {
      *
      * @see CommonsMathSimplexSolverTest#testSolutionWithNegativeDecisionVariable()
      */
+    /**
+     * x1 and x2 have identical columns, and both in the starting basis make it singular. The dual iterations
+     * repair the basis, see {@link SimplexStore#repairBasis()}, instead of failing. x2 dominates x1 (same
+     * column, larger profit), so the optimum, x1 = 0, x2 = 2, x3 = 2, is unique.
+     */
+    @Test
+    public void testSingularStartingBasis() {
+
+        LinearSolver.Builder builder = LinearSolver.newBuilder(-1.0, -2.0, -3.0);
+        builder.inequality(4.0, 1.0, 1.0, 1.0);
+        builder.inequality(6.0, 1.0, 1.0, 2.0);
+        builder.lower(0.0, 0.0, 0.0);
+        builder.upper(10.0, 10.0, 10.0);
+
+        RevisedStore store = builder.newSimplexStore(RevisedStore::new);
+        PhasedSimplexSolver solver = store.newPhasedSimplexSolver(new Optimisation.Options(), 0, 1);
+
+        TestUtils.assertTrue(store.isBasisSingular());
+
+        Result result = solver.solve();
+
+        TestUtils.assertStateNotLessThanOptimal(result);
+        TestUtils.assertEquals(-10.0, result.getValue());
+        TestUtils.assertEquals(0.0, result.doubleValue(0));
+        TestUtils.assertEquals(2.0, result.doubleValue(1));
+        TestUtils.assertEquals(2.0, result.doubleValue(2));
+    }
+
     @Test
     public void testSolutionWithNegativeDecisionVariable() {
 

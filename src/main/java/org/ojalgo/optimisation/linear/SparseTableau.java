@@ -65,7 +65,7 @@ final class SparseTableau extends SimplexTableau {
         @Override
         protected void doAfterUpdate(final SparseTableau tableau) {
 
-            tableau.scaleBounds(primal.inverse);
+            tableau.scaleBounds(this);
 
             tableau.recomputePhase1Objective();
         }
@@ -631,6 +631,14 @@ final class SparseTableau extends SimplexTableau {
     @Override
     void removePhase1() {
         myPhase1Objective = null;
+    }
+
+    @Override
+    void resetRHS(final double[] weights, final double objective) {
+        for (int i = 0; i < m; i++) {
+            myRHS.set(i, myBody[i].dot(weights));
+        }
+        myValue = objective;
     }
 
     @Override
