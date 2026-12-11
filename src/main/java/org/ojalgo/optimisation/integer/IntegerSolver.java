@@ -1409,10 +1409,8 @@ public final class IntegerSolver extends GenericSolver {
                             if (lower + maxSteps < upperBounds[i]) {
                                 upperBounds[i] = (int) (lower + maxSteps);
                             }
-                        } else if (Math.abs(value - upper) < HALF) {
-                            if (upper - maxSteps > lowerBounds[i]) {
-                                lowerBounds[i] = (int) (upper - maxSteps);
-                            }
+                        } else if ((Math.abs(value - upper) < HALF) && (upper - maxSteps > lowerBounds[i])) {
+                            lowerBounds[i] = (int) (upper - maxSteps);
                         }
                     }
                 }
@@ -1420,31 +1418,6 @@ public final class IntegerSolver extends GenericSolver {
         }
 
         return nodeKey.withTightened(lowerBounds, upperBounds, propagator);
-    }
-
-    /**
-     * The node's reduced cost row, to be propagated when its branches are derived. Should be called before
-     * the node solver is updated (the reduced costs are those of the latest solve).
-     *
-     * @return null if there is no incumbent, or no row
-     */
-    BoundPropagator.Cutoff newReducedCostCutoff(final NodeSolver nodeSolver, final Optimisation.Result nodeResult, final double nodeValue,
-            final BoundPropagator propagator) {
-
-        Optimisation.Result incumbent = myBestResultSoFar;
-
-        if (incumbent == null) {
-            return null;
-        }
-
-        double incumbentValue = incumbent.getValue();
-        double gap = mySense == Optimisation.Sense.MIN ? incumbentValue - nodeValue : nodeValue - incumbentValue;
-
-        if (!(gap > ZERO)) {
-            return null;
-        }
-
-        return propagator.newReducedCostCutoff(j -> nodeSolver.getReducedGradient(j), j -> nodeResult.doubleValue(j), gap);
     }
 
     CutStatistics getCutStatistics() {
@@ -1493,6 +1466,31 @@ public final class IntegerSolver extends GenericSolver {
         }
 
         return retVal >= 0 ? retVal : notBranchable;
+    }
+
+    /**
+     * The node's reduced cost row, to be propagated when its branches are derived. Should be called before
+     * the node solver is updated (the reduced costs are those of the latest solve).
+     *
+     * @return null if there is no incumbent, or no row
+     */
+    BoundPropagator.Cutoff newReducedCostCutoff(final NodeSolver nodeSolver, final Optimisation.Result nodeResult, final double nodeValue,
+            final BoundPropagator propagator) {
+
+        Optimisation.Result incumbent = myBestResultSoFar;
+
+        if (incumbent == null) {
+            return null;
+        }
+
+        double incumbentValue = incumbent.getValue();
+        double gap = mySense == Optimisation.Sense.MIN ? incumbentValue - nodeValue : nodeValue - incumbentValue;
+
+        if ((gap <= ZERO)) {
+            return null;
+        }
+
+        return propagator.newReducedCostCutoff(j -> nodeSolver.getReducedGradient(j), j -> nodeResult.doubleValue(j), gap);
     }
 
     void tryRounding(final NodeKey nodeKey, final Optimisation.Result nodeResult, final ModelStrategy strategy) {

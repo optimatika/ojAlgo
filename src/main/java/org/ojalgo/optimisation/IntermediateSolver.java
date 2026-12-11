@@ -30,6 +30,7 @@ import org.ojalgo.function.constant.PrimitiveMath;
 import org.ojalgo.netio.BasicLogger;
 import org.ojalgo.optimisation.integer.IntegerSolver;
 import org.ojalgo.structure.Access1D;
+import org.ojalgo.structure.Structure1D.IntIndex;
 
 /**
  * A {@link Optimisation.Solver} implementation that wraps an {@link ExpressionsBasedModel}. Intended to be
@@ -50,7 +51,7 @@ public abstract class IntermediateSolver implements Optimisation.Solver {
      * global variable index. Kept so that they can be re-applied when the solver is regenerated for reasons
      * other than {@link #reset()}.
      */
-    private final Map<Integer, double[]> mySolverOnlyBounds = new HashMap<>();
+    private final Map<IntIndex, double[]> mySolverOnlyBounds = new HashMap<>();
 
     protected IntermediateSolver(final ExpressionsBasedModel model) {
         super();
@@ -155,6 +156,13 @@ public abstract class IntermediateSolver implements Optimisation.Solver {
     }
 
     /**
+     * @see #update(IntIndex, double, double)
+     */
+    public void update(final int globalIndex, final double lowerBound, final double upperBound) {
+        this.update(IntIndex.of(globalIndex), lowerBound, upperBound);
+    }
+
+    /**
      * As {@link #update(Variable)}, but takes the variable's global (model) index and new bounds directly -
      * no {@link Variable} or {@code BigDecimal} instances needed. The model {@link Variable} itself is not
      * modified, only the solver.
@@ -163,15 +171,14 @@ public abstract class IntermediateSolver implements Optimisation.Solver {
      * the model variable declarations. With this call the model and solver are no longer in sync.
      * Regenerating the solver (calling {@link #reset()}) will loose any changes.
      */
-    public void update(final int globalIndex, final double lowerBound, final double upperBound) {
+    public void update(final IntIndex globalIndex, final double lowerBound, final double upperBound) {
 
         // Remembered so that the bounds survive a solver rebuild (until reset() is called)
-        mySolverOnlyBounds.put(Integer.valueOf(globalIndex), new double[] { lowerBound, upperBound });
+        mySolverOnlyBounds.put(globalIndex, new double[] { lowerBound, upperBound });
 
-        if (myInPlaceUpdatesOK && mySolver instanceof UpdatableSolver) {
-            UpdatableSolver updatableSolver = (UpdatableSolver) mySolver;
+        if (myInPlaceUpdatesOK && mySolver instanceof UpdatableSolver updatableSolver) {
 
-            int indexInSolver = this.getIndexInSolver(globalIndex);
+            int indexInSolver = this.getIndexInSolver(globalIndex.index);
             if (indexInSolver >= 0 && updatableSolver.updateRange(indexInSolver, lowerBound, upperBound)) {
                 // Solver updated in-place
                 return;
@@ -200,9 +207,7 @@ public abstract class IntermediateSolver implements Optimisation.Solver {
         // The model now carries the bounds, any solver-only override is obsolete
         mySolverOnlyBounds.remove(Integer.valueOf(myModel.indexOf(variable)));
 
-        if (myInPlaceUpdatesOK && mySolver instanceof UpdatableSolver) {
-            UpdatableSolver updatableSolver = (UpdatableSolver) mySolver;
-
+        if (myInPlaceUpdatesOK && mySolver instanceof UpdatableSolver updatableSolver) {
             int indexInSolver = this.getIntegration().getIndexInSolver(myModel, variable);
             if (indexInSolver >= 0) {
                 if (variable.isFixed()) {
@@ -256,14 +261,12 @@ public abstract class IntermediateSolver implements Optimisation.Solver {
      */
     private void applySolverOnlyBounds() {
 
-        if (mySolverOnlyBounds.isEmpty() || !(mySolver instanceof UpdatableSolver)) {
+        if (mySolverOnlyBounds.isEmpty() || !(mySolver instanceof UpdatableSolver updatableSolver)) {
             return;
         }
 
-        UpdatableSolver updatableSolver = (UpdatableSolver) mySolver;
-
-        for (Map.Entry<Integer, double[]> entry : mySolverOnlyBounds.entrySet()) {
-            int indexInSolver = this.getIndexInSolver(entry.getKey().intValue());
+        for (Map.Entry<IntIndex, double[]> entry : mySolverOnlyBounds.entrySet()) {
+            int indexInSolver = this.getIndexInSolver(entry.getKey().index);
             if (indexInSolver >= 0) {
                 double[] bounds = entry.getValue();
                 updatableSolver.updateRange(indexInSolver, bounds[0], bounds[1]);
