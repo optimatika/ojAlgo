@@ -27,9 +27,11 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import org.ojalgo.function.constant.BigMath;
 import org.ojalgo.function.constant.PrimitiveMath;
+import org.ojalgo.optimisation.Expression;
 import org.ojalgo.optimisation.ExpressionsBasedModel;
 import org.ojalgo.optimisation.Optimisation;
 import org.ojalgo.optimisation.integer.ModelStrategy.DefaultStrategy;
@@ -178,6 +180,19 @@ public interface IntegerStrategy {
     public static final class CutConfiguration {
 
         /**
+         * The types in the given order, each only once (at its first position)
+         */
+        private static List<CutType> distinct(final CutType... types) {
+            List<CutType> list = new ArrayList<>();
+            for (CutType type : types) {
+                if (!list.contains(type)) {
+                    list.add(type);
+                }
+            }
+            return List.copyOf(list);
+        }
+
+        /**
          * Rows of the simplex tableau, and constraint coefficients, that differ from each other in magnitude
          * by more than this are considered too badly scaled, and any cut derived from them is discarded.
          */
@@ -193,11 +208,27 @@ public interface IntegerStrategy {
          */
         public final double fractionality;
         /**
+         * Decides which of the cuts found at the root are inherited by all other nodes: added to the model
+         * that every node's model is a copy of. The others are only used in the root's own dive. Cuts found
+         * at other nodes are never inherited by all nodes (they are only valid in that node's subtree); they
+         * stay for the rest of that node's dive.
+         * <p>
+         * The root's cuts are valid for the whole tree, so this only affects performance, never the result.
+         * Called once per solve, at the root, and shared by every solve that uses this configuration: it
+         * should not have state.
+         */
+        public final Predicate<RootCut> inherited;
+        /**
          * The maximum number of separation rounds at one node. Each round calls every enabled separator once
          * and then re-solves the relaxation. Rounds stop early when no separator produces a cut. At the root
          * there can be up to 3 times as many rounds, as long as they improve the bound.
          */
         public final int iterations;
+        /**
+         * The cut types to use at all other nodes than the root, in the order they are attempted within a
+         * round (see {@link #rootTypes}). An empty list turns cut generation at those nodes off.
+         */
+        public final List<CutType> nodeTypes;
         /**
          * Whether to apply a relaxation when generating the cut. The exact meaning depends on the separator.
          * For GMI (Gomory Mixed Integer) cuts derived from the simplex tableau, and for the MIR (Mixed
@@ -207,12 +238,13 @@ public interface IntegerStrategy {
          */
         public final boolean relaxation;
         /**
-         * The cut types to use, in the order they are attempted within a round. The order matters: the
-         * separators that scan the model's rows also see the cuts added earlier in the same round, and when
-         * two separators find the same cut the one that runs second looks unproductive and is switched off
-         * first. An empty list turns cut generation off. Implied bound cuts are only generated at the root.
+         * The cut types to use at the root node, in the order they are attempted within a round. The order
+         * matters: the separators that scan the model's rows also see the cuts added earlier in the same
+         * round, and when two separators find the same cut the one that runs second looks unproductive and is
+         * switched off first. An empty list turns cut generation at the root off.
          */
-        public final List<CutType> types;
+        public final List<CutType> rootTypes;
+
         /**
          * After the cut is generated it is transformed to be expressed in the original model variables. In
          * this process the RHS of the cut inequality changes. This parameter controls how much the RHS is
@@ -224,32 +256,43 @@ public interface IntegerStrategy {
          * of the relative cut violation (the absolute value of the max RHS allowed).
          */
         public final BigDecimal violation;
-
         private final int myMaxCutsCeiling;
         private final int myMaxCutsDivisor;
         private final int myMaxCutsFloor;
         private final int myMaxElementsCeiling;
         private final int myMaxElementsDivisor;
+
         private final int myMaxElementsFloor;
 
         /**
-         * All cut types, 3 rounds, and the default filters. The types are ordered cheap, sparse and exactly
-         * scaled first (implied bounds, clique, knapsack cover, flow cover) and dense or fractional last
-         * (MIR, then GMI), so that MIR never derives from GMI cuts added in the same round.
+         * All cut types at the root, all but implied bounds at the other nodes, the root's implied bound cuts
+         * not inherited by the other nodes, 3 rounds, and the default filters. The types are ordered cheap,
+         * sparse and exactly scaled first (implied bounds, clique, knapsack cover, flow cover) and dense or
+         * fractional last (MIR, then GMI), so that MIR never derives from GMI cuts added in the same round.
+         * <p>
+         * Implied bound cuts are only used at the root, and in its dive. Generated at the other nodes, they
+         * made the search trees of the MIPLIB mik-250-20-75 models 2–3 times larger (2026-11), and inherited
+         * from the root, they made 4 of those 5 models 3–4 times slower (2026-12), while the root cuts of the
+         * other types are needed by the other nodes (pp08a 5 times slower without them).
          */
         public CutConfiguration() {
             this(List.of(CutType.IMPLIED_BOUNDS, CutType.CLIQUE, CutType.KNAPSACK_COVER, CutType.FLOW_COVER, CutType.MIXED_INTEGER_ROUNDING,
-                    CutType.GOMORY_MIXED_INTEGER), NumberContext.of(7), NumberContext.of(6), PrimitiveMath.ELEVENTH, false, BigMath.TWELVE, 10, 3, 100, 10, 10,
-                    100, 3);
+                    CutType.GOMORY_MIXED_INTEGER),
+                    List.of(CutType.CLIQUE, CutType.KNAPSACK_COVER, CutType.FLOW_COVER, CutType.MIXED_INTEGER_ROUNDING, CutType.GOMORY_MIXED_INTEGER),
+                    cut -> cut.type != CutType.IMPLIED_BOUNDS, NumberContext.of(7), NumberContext.of(6), PrimitiveMath.ELEVENTH, false, BigMath.TWELVE, 10, 3,
+                    100, 10, 10, 100, 3);
         }
 
-        private CutConfiguration(final List<CutType> newTypes, final NumberContext newDynamism, final NumberContext newEfficacy, final double newAway,
-                final boolean newRelaxation, final BigDecimal newExpansion, final int newMaxCutsFloor, final int newMaxCutsDivisor, final int newMaxCutsCeiling,
+        private CutConfiguration(final List<CutType> newRootTypes, final List<CutType> newNodeTypes, final Predicate<RootCut> newInherited,
+                final NumberContext newDynamism, final NumberContext newEfficacy, final double newAway, final boolean newRelaxation,
+                final BigDecimal newExpansion, final int newMaxCutsFloor, final int newMaxCutsDivisor, final int newMaxCutsCeiling,
                 final int newMaxElementsFloor, final int newMaxElementsDivisor, final int newMaxElementsCeiling, final int newIterations) {
 
             super();
 
-            types = newTypes;
+            rootTypes = newRootTypes;
+            nodeTypes = newNodeTypes;
+            inherited = newInherited;
             dynamism = newDynamism;
             efficacy = newEfficacy;
             fractionality = newAway;
@@ -280,28 +323,40 @@ public interface IntegerStrategy {
             return Math.max(myMaxElementsFloor, Math.min(nbVariables / myMaxElementsDivisor, myMaxElementsCeiling));
         }
 
+        /**
+         * True if the type is used at the root or at the other nodes
+         */
         public boolean isEnabled(final CutType type) {
-            return types.contains(type);
+            return rootTypes.contains(type) || nodeTypes.contains(type);
         }
 
         public CutConfiguration withDynamism(final NumberContext newDynamism) {
-            return new CutConfiguration(types, newDynamism, efficacy, fractionality, relaxation, violation, myMaxCutsFloor, myMaxCutsDivisor, myMaxCutsCeiling,
-                    myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, iterations);
+            return new CutConfiguration(rootTypes, nodeTypes, inherited, newDynamism, efficacy, fractionality, relaxation, violation, myMaxCutsFloor,
+                    myMaxCutsDivisor, myMaxCutsCeiling, myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, iterations);
         }
 
         public CutConfiguration withEfficacy(final NumberContext newEfficacy) {
-            return new CutConfiguration(types, dynamism, newEfficacy, fractionality, relaxation, violation, myMaxCutsFloor, myMaxCutsDivisor, myMaxCutsCeiling,
-                    myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, iterations);
+            return new CutConfiguration(rootTypes, nodeTypes, inherited, dynamism, newEfficacy, fractionality, relaxation, violation, myMaxCutsFloor,
+                    myMaxCutsDivisor, myMaxCutsCeiling, myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, iterations);
         }
 
         public CutConfiguration withFractionality(final double newFractionality) {
-            return new CutConfiguration(types, dynamism, efficacy, Math.min(Math.abs(newFractionality), 0.5), relaxation, violation, myMaxCutsFloor,
+            return new CutConfiguration(rootTypes, nodeTypes, inherited, dynamism, efficacy, Math.min(Math.abs(newFractionality), 0.5), relaxation, violation,
+                    myMaxCutsFloor, myMaxCutsDivisor, myMaxCutsCeiling, myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, iterations);
+        }
+
+        /**
+         * Replace the predicate that decides which root cuts the other nodes inherit, see {@link #inherited}.
+         * {@code cut -> true} inherits all of them, {@code cut -> false} none.
+         */
+        public CutConfiguration withInherited(final Predicate<RootCut> newInherited) {
+            return new CutConfiguration(rootTypes, nodeTypes, newInherited, dynamism, efficacy, fractionality, relaxation, violation, myMaxCutsFloor,
                     myMaxCutsDivisor, myMaxCutsCeiling, myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, iterations);
         }
 
         public CutConfiguration withIterations(final int newIterations) {
-            return new CutConfiguration(types, dynamism, efficacy, fractionality, relaxation, violation, myMaxCutsFloor, myMaxCutsDivisor, myMaxCutsCeiling,
-                    myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, Math.max(0, newIterations));
+            return new CutConfiguration(rootTypes, nodeTypes, inherited, dynamism, efficacy, fractionality, relaxation, violation, myMaxCutsFloor,
+                    myMaxCutsDivisor, myMaxCutsCeiling, myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, Math.max(0, newIterations));
         }
 
         /**
@@ -310,8 +365,8 @@ public interface IntegerStrategy {
          * @param ceiling absolute maximum number of cuts accepted
          */
         public CutConfiguration withMaxCuts(final int floor, final int divisor, final int ceiling) {
-            return new CutConfiguration(types, dynamism, efficacy, fractionality, relaxation, violation, Math.max(1, floor), Math.max(1, divisor),
-                    Math.max(1, ceiling), myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, iterations);
+            return new CutConfiguration(rootTypes, nodeTypes, inherited, dynamism, efficacy, fractionality, relaxation, violation, Math.max(1, floor),
+                    Math.max(1, divisor), Math.max(1, ceiling), myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, iterations);
         }
 
         /**
@@ -320,40 +375,51 @@ public interface IntegerStrategy {
          * @param ceiling absolute maximum number of non-zero coefficients allowed
          */
         public CutConfiguration withMaxElements(final int floor, final int divisor, final int ceiling) {
-            return new CutConfiguration(types, dynamism, efficacy, fractionality, relaxation, violation, myMaxCutsFloor, myMaxCutsDivisor, myMaxCutsCeiling,
-                    Math.max(1, floor), Math.max(1, divisor), Math.max(1, ceiling), iterations);
-        }
-
-        public CutConfiguration withRelaxation(final boolean newRelaxation) {
-            return new CutConfiguration(types, dynamism, efficacy, fractionality, newRelaxation, violation, myMaxCutsFloor, myMaxCutsDivisor, myMaxCutsCeiling,
-                    myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, iterations);
+            return new CutConfiguration(rootTypes, nodeTypes, inherited, dynamism, efficacy, fractionality, relaxation, violation, myMaxCutsFloor,
+                    myMaxCutsDivisor, myMaxCutsCeiling, Math.max(1, floor), Math.max(1, divisor), Math.max(1, ceiling), iterations);
         }
 
         /**
-         * Use only these cut types, attempted in this order within a round. A type listed more than once
-         * keeps its first position. No arguments means no cuts at all.
+         * Use only these cut types at the other nodes than the root, see {@link #withTypes(CutType...)}
+         */
+        public CutConfiguration withNodeTypes(final CutType... newTypes) {
+            return new CutConfiguration(rootTypes, CutConfiguration.distinct(newTypes), inherited, dynamism, efficacy, fractionality, relaxation, violation,
+                    myMaxCutsFloor, myMaxCutsDivisor, myMaxCutsCeiling, myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, iterations);
+        }
+
+        public CutConfiguration withRelaxation(final boolean newRelaxation) {
+            return new CutConfiguration(rootTypes, nodeTypes, inherited, dynamism, efficacy, fractionality, newRelaxation, violation, myMaxCutsFloor,
+                    myMaxCutsDivisor, myMaxCutsCeiling, myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, iterations);
+        }
+
+        /**
+         * Use only these cut types at the root, see {@link #withTypes(CutType...)}
+         */
+        public CutConfiguration withRootTypes(final CutType... newTypes) {
+            return new CutConfiguration(CutConfiguration.distinct(newTypes), nodeTypes, inherited, dynamism, efficacy, fractionality, relaxation, violation,
+                    myMaxCutsFloor, myMaxCutsDivisor, myMaxCutsCeiling, myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, iterations);
+        }
+
+        /**
+         * Use only these cut types, at the root and at the other nodes, attempted in this order within a
+         * round. A type listed more than once keeps its first position. No arguments means no cuts at all.
          */
         public CutConfiguration withTypes(final CutType... newTypes) {
-            List<CutType> list = new ArrayList<>();
-            for (CutType type : newTypes) {
-                if (!list.contains(type)) {
-                    list.add(type);
-                }
-            }
-            return new CutConfiguration(List.copyOf(list), dynamism, efficacy, fractionality, relaxation, violation, myMaxCutsFloor, myMaxCutsDivisor,
+            List<CutType> list = CutConfiguration.distinct(newTypes);
+            return new CutConfiguration(list, list, inherited, dynamism, efficacy, fractionality, relaxation, violation, myMaxCutsFloor, myMaxCutsDivisor,
                     myMaxCutsCeiling, myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, iterations);
         }
 
         public CutConfiguration withViolation(final BigDecimal newViolation) {
-            return new CutConfiguration(types, dynamism, efficacy, fractionality, relaxation, newViolation.abs(), myMaxCutsFloor, myMaxCutsDivisor,
-                    myMaxCutsCeiling, myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, iterations);
+            return new CutConfiguration(rootTypes, nodeTypes, inherited, dynamism, efficacy, fractionality, relaxation, newViolation.abs(), myMaxCutsFloor,
+                    myMaxCutsDivisor, myMaxCutsCeiling, myMaxElementsFloor, myMaxElementsDivisor, myMaxElementsCeiling, iterations);
         }
 
     }
 
     /**
      * The cut types the {@link IntegerSolver} can generate. Within a separation round they are attempted in
-     * the order given by {@link CutConfiguration#types}.
+     * the order given by {@link CutConfiguration#rootTypes} or {@link CutConfiguration#nodeTypes}.
      */
     enum CutType {
 
@@ -366,6 +432,43 @@ public interface IntegerStrategy {
 
         CutType(final String code) {
             this.code = code;
+        }
+
+    }
+
+    /**
+     * A cut found at the root node, as offered to {@link CutConfiguration#inherited} when the root has been
+     * solved: the cut itself and what is known about it.
+     */
+    public static final class RootCut {
+
+        /**
+         * By how much the LP solution it was separated from violates it, divided by the euclidean norm of its
+         * coefficients
+         */
+        public final double efficacy;
+        /**
+         * The cut, a constraint of the root's model. Not to be modified.
+         */
+        public final Expression expression;
+        /**
+         * The separation round that added it, 0 for the first
+         */
+        public final int round;
+        /**
+         * The distance, at the final LP solution of the root, from the cut's value to its nearest limit,
+         * relative to that limit (if larger than 1). About 0 when the cut is binding.
+         */
+        public final double slack;
+        public final CutType type;
+
+        RootCut(final double efficacy, final Expression expression, final int round, final double slack, final CutType type) {
+            super();
+            this.efficacy = efficacy;
+            this.expression = expression;
+            this.round = round;
+            this.slack = slack;
+            this.type = type;
         }
 
     }

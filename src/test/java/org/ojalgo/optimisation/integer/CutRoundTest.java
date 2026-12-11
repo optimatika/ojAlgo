@@ -21,6 +21,8 @@
  */
 package org.ojalgo.optimisation.integer;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -33,6 +35,7 @@ import org.ojalgo.optimisation.Optimisation;
 import org.ojalgo.optimisation.Variable;
 import org.ojalgo.optimisation.integer.IntegerStrategy.CutConfiguration;
 import org.ojalgo.optimisation.integer.IntegerStrategy.CutType;
+import org.ojalgo.optimisation.integer.IntegerStrategy.RootCut;
 import org.ojalgo.optimisation.linear.LinearSolver;
 
 /**
@@ -88,6 +91,18 @@ public class CutRoundTest extends OptimisationIntegerTests {
     /**
      * A random multidimensional knapsack
      */
+    /**
+     * Maximise 5 y - 10 x subject to y &lt;= 50 x, y in [0,10] and x binary. The LP relaxation has y = 10 and
+     * x = 0.2 (value 48), the integer optimum y = 10 and x = 1 (value 40).
+     */
+    private static ExpressionsBasedModel makeVariableUpperBoundModel() {
+        ExpressionsBasedModel model = new ExpressionsBasedModel();
+        Variable y = model.newVariable("y").lower(0).upper(10).weight(5);
+        Variable x = model.newVariable("x").binary().weight(-10);
+        model.newExpression("vub").set(y, 1).set(x, -50).upper(0);
+        return model;
+    }
+
     private static ExpressionsBasedModel newModel(final Optimisation.Environment environment, final long seed) {
 
         Random random = new Random(seed);
@@ -115,35 +130,54 @@ public class CutRoundTest extends OptimisationIntegerTests {
     }
 
     /**
-     * Implied bound cuts are generated at the root only. Here the LP relaxation has y = 10 and x = 0.2, and
-     * the implied bound cut y &lt;= 10 x (instead of 50 x) moves the bound from 48 to 40.
+     * By default implied bound cuts are separated at the root, but not at the other nodes, and the other
+     * nodes don't inherit them from the root.
      */
     @Test
-    public void testImpliedBoundsAtRootOnly() {
+    public void testDefaultImpliedBounds() {
 
-        CutConfiguration cuts = IntegerStrategy.DEFAULT.getCutConfiguration().withTypes(CutType.IMPLIED_BOUNDS);
+        CutConfiguration cuts = IntegerStrategy.DEFAULT.getCutConfiguration();
 
-        for (boolean root : new boolean[] { true, false }) {
+        TestUtils.assertTrue(cuts.rootTypes.contains(CutType.IMPLIED_BOUNDS));
+        TestUtils.assertFalse(cuts.nodeTypes.contains(CutType.IMPLIED_BOUNDS));
 
-            ExpressionsBasedModel model = new ExpressionsBasedModel();
-            Variable y = model.newVariable("y").lower(0).upper(10).weight(5);
-            Variable x = model.newVariable("x").binary().weight(-10);
-            model.newExpression("vub").set(y, 1).set(x, -50).upper(0);
+        ExpressionsBasedModel model = CutRoundTest.makeVariableUpperBoundModel();
+        ExpressionsBasedModel relaxed = model.snapshot();
+        NodeSolver solver = relaxed.prepare(Optimisation.Sense.MAX, NodeSolver::new);
+        solver.solve();
+        Optimisation.Result result = solver.generateCuts(IntegerStrategy.DEFAULT.newModelStrategy(model), new CutStatistics(Optimisation.Sense.MAX), true);
 
-            ModelStrategy strategy = IntegerStrategy.DEFAULT.withCutConfiguration(cuts).newModelStrategy(model);
+        List<RootCut> rootCuts = solver.getRootCuts(result);
+        TestUtils.assertTrue(rootCuts.stream().anyMatch(cut -> cut.type == CutType.IMPLIED_BOUNDS));
+        for (RootCut cut : rootCuts) {
+            TestUtils.assertEquals(cut.type != CutType.IMPLIED_BOUNDS, cuts.inherited.test(cut));
+        }
+    }
 
-            ExpressionsBasedModel relaxed = model.snapshot();
-            NodeSolver solver = relaxed.prepare(Optimisation.Sense.MAX, NodeSolver::new);
-            TestUtils.assertEquals(48.0, solver.solve().getValue(), 1E-9);
+    /**
+     * The root cuts are offered to {@link CutConfiguration#inherited}, once each, when the root has been
+     * solved – whatever the predicate decides, the solution is the same.
+     */
+    @Test
+    public void testInheritedPredicate() {
 
-            Optimisation.Result result = solver.generateCuts(strategy, new CutStatistics(Optimisation.Sense.MAX), root);
+        for (boolean inherit : new boolean[] { true, false }) {
 
-            if (root) {
-                TestUtils.assertStateNotLessThanOptimal(result);
-                TestUtils.assertEquals(40.0, result.getValue(), 1E-9);
-            } else {
-                TestUtils.assertNull(result);
-            }
+            List<RootCut> offered = new ArrayList<>();
+
+            ExpressionsBasedModel model = CutRoundTest.makeVariableUpperBoundModel();
+            CutConfiguration cuts = IntegerStrategy.DEFAULT.getCutConfiguration().withInherited(cut -> {
+                offered.add(cut);
+                return inherit;
+            });
+            model.options.integer(IntegerStrategy.DEFAULT.withCutConfiguration(cuts));
+
+            Optimisation.Result result = model.maximise();
+
+            TestUtils.assertStateNotLessThanOptimal(result);
+            TestUtils.assertEquals(40.0, result.getValue(), 1E-9);
+            TestUtils.assertTrue(offered.stream().anyMatch(cut -> cut.type == CutType.IMPLIED_BOUNDS));
+            TestUtils.assertEquals(offered.size(), offered.stream().map(cut -> cut.expression.getName()).distinct().count());
         }
     }
 
@@ -182,6 +216,52 @@ public class CutRoundTest extends OptimisationIntegerTests {
         }
 
         TestUtils.assertTrue("Cut rounds: " + rounds, rounds > 20);
+    }
+
+    /**
+     * {@link CutConfiguration#rootTypes} decides what is separated at the root, and
+     * {@link CutConfiguration#nodeTypes} at the other nodes. Here the LP relaxation has y = 10 and x = 0.2,
+     * and the implied bound cut y &lt;= 10 x (instead of 50 x) moves the bound from 48 to 40.
+     */
+    @Test
+    public void testRootAndNodeTypes() {
+
+        CutConfiguration rootOnly = IntegerStrategy.DEFAULT.getCutConfiguration().withRootTypes(CutType.IMPLIED_BOUNDS).withNodeTypes();
+        CutConfiguration nodesOnly = IntegerStrategy.DEFAULT.getCutConfiguration().withRootTypes().withNodeTypes(CutType.IMPLIED_BOUNDS);
+
+        for (CutConfiguration cuts : List.of(rootOnly, nodesOnly)) {
+            for (boolean root : new boolean[] { true, false }) {
+
+                ExpressionsBasedModel model = CutRoundTest.makeVariableUpperBoundModel();
+
+                ModelStrategy strategy = IntegerStrategy.DEFAULT.withCutConfiguration(cuts).newModelStrategy(model);
+
+                ExpressionsBasedModel relaxed = model.snapshot();
+                NodeSolver solver = relaxed.prepare(Optimisation.Sense.MAX, NodeSolver::new);
+                TestUtils.assertEquals(48.0, solver.solve().getValue(), 1E-9);
+
+                Optimisation.Result result = solver.generateCuts(strategy, new CutStatistics(Optimisation.Sense.MAX), root);
+
+                if (root == (cuts == rootOnly)) {
+                    TestUtils.assertStateNotLessThanOptimal(result);
+                    TestUtils.assertEquals(40.0, result.getValue(), 1E-9);
+                } else {
+                    TestUtils.assertNull(result);
+                }
+
+                List<RootCut> rootCuts = solver.getRootCuts(solver.solve());
+                if (root && cuts == rootOnly) {
+                    TestUtils.assertEquals(1, rootCuts.size());
+                    RootCut cut = rootCuts.get(0);
+                    TestUtils.assertEquals(CutType.IMPLIED_BOUNDS, cut.type);
+                    TestUtils.assertEquals(0, cut.round);
+                    TestUtils.assertTrue(cut.efficacy > 0.0);
+                    TestUtils.assertEquals(0.0, cut.slack, 1E-9);
+                } else {
+                    TestUtils.assertTrue(rootCuts.isEmpty());
+                }
+            }
+        }
     }
 
     /**

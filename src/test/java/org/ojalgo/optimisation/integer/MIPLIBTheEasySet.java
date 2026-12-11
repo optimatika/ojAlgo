@@ -803,7 +803,7 @@ public class MIPLIBTheEasySet extends OptimisationIntegerTests implements ModelF
      * <p>
      * MacBook Pro (2026) M5 Pro, 48GB
      * <ul>
-     * <li>2026-11-26: 4-5s
+     * <li>2026-11-26: 3-5s
      * </ul>
      */
     @Test
@@ -861,7 +861,7 @@ public class MIPLIBTheEasySet extends OptimisationIntegerTests implements ModelF
      * <ul>
      * <li>2026-07-17: 602s
      * <li>2026-08-21: 10min
-     * <li>2026-11-26: 3-4s
+     * <li>2026-11-26: 2-4s
      * </ul>
      */
     @Test
@@ -938,7 +938,7 @@ public class MIPLIBTheEasySet extends OptimisationIntegerTests implements ModelF
      * <ul>
      * <li>2026-07-17: 603s
      * <li>2026-08-21: 10min
-     * <li>2026-11-26: 4s
+     * <li>2026-11-26: 2-4s
      * </ul>
      */
     @Test
@@ -1225,7 +1225,7 @@ public class MIPLIBTheEasySet extends OptimisationIntegerTests implements ModelF
      * <ul>
      * <li>2026-07-17: 72s
      * <li>2026-08-21: 48s
-     * <li>2026-11-26: 5-9s
+     * <li>2026-11-26: 3-9s
      * </ul>
      */
     @Test
@@ -1564,7 +1564,7 @@ public class MIPLIBTheEasySet extends OptimisationIntegerTests implements ModelF
      * <ul>
      * <li>2026-07-17: 3s
      * <li>2026-08-21: 2s
-     * <li>2026-11-26: 2s
+     * <li>2026-11-26: 2-3s
      * </ul>
      */
     @Test

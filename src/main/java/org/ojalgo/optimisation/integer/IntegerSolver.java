@@ -25,7 +25,6 @@ import static org.ojalgo.function.constant.PrimitiveMath.*;
 
 import java.math.BigDecimal;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +32,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.Predicate;
 
 import org.ojalgo.concurrent.MultiviewSet;
 import org.ojalgo.concurrent.ProcessingService;
@@ -46,6 +46,8 @@ import org.ojalgo.optimisation.ExpressionsBasedModel;
 import org.ojalgo.optimisation.GenericSolver;
 import org.ojalgo.optimisation.Optimisation;
 import org.ojalgo.optimisation.Variable;
+import org.ojalgo.optimisation.integer.IntegerStrategy.CutConfiguration;
+import org.ojalgo.optimisation.integer.IntegerStrategy.RootCut;
 import org.ojalgo.structure.Access1D;
 import org.ojalgo.type.CalendarDateDuration;
 import org.ojalgo.type.TypeUtils;
@@ -345,14 +347,19 @@ public final class IntegerSolver extends GenericSolver {
     }
 
     /**
-     * Adds the cuts, of the root node, to the integer model, so that all nodes (created from it later) have
-     * them. The propagator does not propagate them.
+     * Adds the cuts of the root node that {@link CutConfiguration#inherited} accepts to the integer model, so
+     * that all nodes (created from it later) have them. The others stay in the root's model, used only in its
+     * dive. The propagator does not propagate them.
      */
-    private void addToAllNodes(final Collection<Expression> cuts) {
-        for (Expression cut : cuts) {
-            Expression constraint = myIntegerModel.addExpression(cut.getName());
-            cut.addTo(constraint, BigDecimal.ONE);
-            constraint.lower(cut.getLowerLimit()).upper(cut.getUpperLimit());
+    private void addToAllNodes(final List<RootCut> cuts) {
+        Predicate<RootCut> inherited = myStrategy.getCutConfiguration().inherited;
+        for (RootCut cut : cuts) {
+            if (inherited.test(cut)) {
+                Expression expression = cut.expression;
+                Expression constraint = myIntegerModel.addExpression(expression.getName());
+                expression.addTo(constraint, BigDecimal.ONE);
+                constraint.lower(expression.getLowerLimit()).upper(expression.getUpperLimit());
+            }
         }
     }
 
@@ -681,7 +688,7 @@ public final class IntegerSolver extends GenericSolver {
                 }
             }
 
-            this.addToAllNodes(rootSolver.getCuts());
+            this.addToAllNodes(rootSolver.getRootCuts(rootResult));
 
             return this.compute(rootNode, rootSolver, rootPrinter, myStrategy, myPropagator);
 

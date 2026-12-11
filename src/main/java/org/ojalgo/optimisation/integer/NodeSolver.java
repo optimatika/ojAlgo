@@ -26,17 +26,9 @@ import static org.ojalgo.function.constant.PrimitiveMath.ZERO;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.EnumMap;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.Map.Entry;
-import java.util.Set;
+import java.util.function.ObjDoubleConsumer;
 import java.util.stream.Collectors;
 
 import org.ojalgo.function.constant.PrimitiveMath;
@@ -49,6 +41,7 @@ import org.ojalgo.optimisation.UpdatableSolver;
 import org.ojalgo.optimisation.Variable;
 import org.ojalgo.optimisation.integer.IntegerStrategy.CutConfiguration;
 import org.ojalgo.optimisation.integer.IntegerStrategy.CutType;
+import org.ojalgo.optimisation.integer.IntegerStrategy.RootCut;
 import org.ojalgo.optimisation.integer.NodeSolver.CutRound;
 import org.ojalgo.structure.Access1D;
 import org.ojalgo.structure.Structure1D.IntIndex;
@@ -541,6 +534,15 @@ public final class NodeSolver extends IntermediateSolver {
         }
 
         /**
+         * Gives the name and efficacy of every cut accepted, and still kept, this round
+         */
+        final void forEachAccepted(final ObjDoubleConsumer<String> action) {
+            for (Accepted entry : myAccepted) {
+                action.accept(entry.name, entry.efficacy);
+            }
+        }
+
+        /**
          * Run one separation round: call {@link #beginRound(CutRound)}, offer every candidate to
          * {@link #accept(CutRound, Expression)} and return the result of {@link #endRound(CutRound)}. Must
          * call {@link #beginRound} even when returning early, so that the per-round counters read by
@@ -555,13 +557,6 @@ public final class NodeSolver extends IntermediateSolver {
          */
         final boolean isRoomForMore() {
             return myAccepted.size() < myMaxCuts;
-        }
-
-        /**
-         * @return true if this separator is only used at the root node, false (the default) if at every node
-         */
-        boolean isRootOnly() {
-            return false;
         }
 
         /**
@@ -641,11 +636,18 @@ public final class NodeSolver extends IntermediateSolver {
 
     private boolean myCutRoundDone = false;
     /**
-     * The cuts added by {@link #generateCuts(ModelStrategy, CutStatistics, boolean)}, see {@link #getCuts()}
+     * The cuts added by {@link #generateCuts(ModelStrategy, CutStatistics, boolean)}, see
+     * {@link #getRootCuts(Access1D)}
      */
     private Collection<Expression> myCuts = Collections.emptyList();
     private Boolean myInPlaceBoundUpdateSafe = null;
     private boolean myReducedGradientProvided = true;
+    /**
+     * At the root: the type, separation round and efficacy of every cut accepted there, by name – as
+     * {@link RootCut} instances without the cut and its slack, completed by {@link #getRootCuts(Access1D)}.
+     * Null at other nodes.
+     */
+    private Map<String, RootCut> myRootCutOrigins = null;
 
     NodeSolver(final ExpressionsBasedModel model) {
         super(model);
@@ -658,10 +660,10 @@ public final class NodeSolver extends IntermediateSolver {
 
     /**
      * Run up to {@link CutConfiguration#iterations} separation rounds – at the root {@link #ROOT_ROUNDS}
-     * times as many, as long as each round improves the bound. A round calls every enabled separator once
-     * (except, at other nodes than the root, those that are {@link Separator#isRootOnly()}) and, if any cut
-     * was added, re-solves the relaxation; rounds stop when a round adds no cuts or the relaxation is no
-     * longer solved to optimality. The cuts are added to the solver in place, if it can (see
+     * times as many, as long as each round improves the bound. A round calls every separator of
+     * {@link CutConfiguration#rootTypes}, or at other nodes {@link CutConfiguration#nodeTypes}, once and, if
+     * any cut was added, re-solves the relaxation; rounds stop when a round adds no cuts or the relaxation is
+     * no longer solved to optimality. The cuts are added to the solver in place, if it can (see
      * {@link #addConstraints(java.util.Collection)}), and the re-solve continues from the previous basis.
      * Otherwise, or if a cut of an earlier round was replaced, the solver is regenerated from the model. If
      * it's not infeasible either, it could not be solved with the cuts of that round, and they are removed
@@ -684,6 +686,11 @@ public final class NodeSolver extends IntermediateSolver {
 
         Optimisation.Result retVal = null;
 
+        List<CutType> types = root ? configuration.rootTypes : configuration.nodeTypes;
+        if (root && myRootCutOrigins == null) {
+            myRootCutOrigins = new HashMap<>();
+        }
+
         int limit = root ? ROOT_ROUNDS * configuration.iterations : configuration.iterations;
         boolean improved = true;
 
@@ -696,17 +703,22 @@ public final class NodeSolver extends IntermediateSolver {
             double valueBefore = result.getValue();
             int count = 0;
 
-            for (CutType type : configuration.types) {
+            for (CutType type : types) {
 
                 Separator separator = separators.get(type);
 
-                if (!root && separator.isRootOnly() || !statistics.shouldTry(type, root)) {
+                if (!statistics.shouldTry(type, root)) {
                     continue;
                 }
 
                 long started = System.nanoTime();
                 int added = separator.generateCuts(cutRound);
                 statistics.record(separator, root, System.nanoTime() - started);
+
+                if (root) {
+                    int index = round;
+                    separator.forEachAccepted((name, efficacy) -> myRootCutOrigins.put(name, new RootCut(efficacy, null, index, Double.NaN, type)));
+                }
 
                 if (DEBUG) {
                     BasicLogger.debug("{} new {} cuts, iteration {}", added, type.code, 1 + round);
@@ -760,14 +772,6 @@ public final class NodeSolver extends IntermediateSolver {
     }
 
     /**
-     * The cuts that {@link #generateCuts(ModelStrategy, CutStatistics, boolean)} added to the model, and that
-     * are still there.
-     */
-    Collection<Expression> getCuts() {
-        return myCuts;
-    }
-
-    /**
      * The reduced gradient of the solved relaxation, or 0 if it is not solved, as after a bound update that
      * the solver could not apply in place, or if the solver does not provide it. Should be called before the
      * solver is updated, see {@link UpdatableSolver#getReducedGradient(int)}.
@@ -787,6 +791,49 @@ public final class NodeSolver extends IntermediateSolver {
         }
 
         return PrimitiveMath.ZERO;
+    }
+
+    /**
+     * The cuts that {@link #generateCuts(ModelStrategy, CutStatistics, boolean)} added to the model at the
+     * root, and that are still there, each with its type, separation round, efficacy and its slack at the
+     * given solution. Empty at other nodes.
+     *
+     * @param solution The final LP solution of the root
+     */
+    List<RootCut> getRootCuts(final Access1D<?> solution) {
+
+        List<RootCut> retVal = new ArrayList<>();
+
+        if (myRootCutOrigins == null) {
+            return retVal;
+        }
+
+        for (Expression cut : myCuts) {
+
+            RootCut origin = myRootCutOrigins.get(cut.getName());
+            if (origin == null) {
+                continue;
+            }
+
+            double activity = ZERO;
+            for (Entry<IntIndex, BigDecimal> entry : cut.getLinearEntrySet()) {
+                activity += entry.getValue().doubleValue() * solution.doubleValue(entry.getKey().index);
+            }
+
+            double slack = Double.POSITIVE_INFINITY;
+            BigDecimal lower = cut.getLowerLimit();
+            if (lower != null) {
+                slack = Math.min(slack, (activity - lower.doubleValue()) / Math.max(PrimitiveMath.ONE, Math.abs(lower.doubleValue())));
+            }
+            BigDecimal upper = cut.getUpperLimit();
+            if (upper != null) {
+                slack = Math.min(slack, (upper.doubleValue() - activity) / Math.max(PrimitiveMath.ONE, Math.abs(upper.doubleValue())));
+            }
+
+            retVal.add(new RootCut(origin.efficacy, cut, origin.round, slack, origin.type));
+        }
+
+        return retVal;
     }
 
     boolean isCutRoundDone() {
