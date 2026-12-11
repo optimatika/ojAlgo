@@ -205,7 +205,7 @@ public abstract class IntermediateSolver implements Optimisation.Solver {
     public void update(final Variable variable) {
 
         // The model now carries the bounds, any solver-only override is obsolete
-        mySolverOnlyBounds.remove(Integer.valueOf(myModel.indexOf(variable)));
+        mySolverOnlyBounds.remove(variable.getIndex());
 
         if (myInPlaceUpdatesOK && mySolver instanceof UpdatableSolver updatableSolver) {
             int indexInSolver = this.getIntegration().getIndexInSolver(myModel, variable);

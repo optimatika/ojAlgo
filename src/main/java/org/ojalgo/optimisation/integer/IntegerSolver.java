@@ -1027,9 +1027,10 @@ public final class IntegerSolver extends GenericSolver {
         double nudge = Math.max(Math.ulp(bestValue), 1.0e-12);
 
         if (strategy.isObjectiveIntegral()) {
-            // The next attainable objective value is a whole lattice unit away. (The row is an integer
-            // expression, so limitObjective's tightening rounds the limit to the lattice anyway; the slack
-            // keeps that rounding from landing on the wrong side because of noise in bestValue.)
+            // The next attainable objective value is a whole lattice unit away. (When the row is an integer
+            // expression limitObjective's tightening rounds the limit to the lattice anyway; the slack
+            // keeps that rounding from landing on the wrong side because of noise in bestValue. With
+            // implied integer objective variables the row is not rounded, and the slack is negligible.)
             bestValue = strategy.toLatticeValue(bestValue);
             nudge = strategy.getObjectiveLatticeUnit() * (ONE - 1.0E-6);
         }

@@ -24,9 +24,12 @@ package org.ojalgo.optimisation.integer;
 import static org.ojalgo.function.constant.PrimitiveMath.*;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.RoundingMode;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map.Entry;
 import java.util.function.Consumer;
 
 import org.ojalgo.optimisation.Expression;
@@ -36,6 +39,7 @@ import org.ojalgo.optimisation.Optimisation.Result;
 import org.ojalgo.optimisation.Optimisation.Sense;
 import org.ojalgo.optimisation.Variable;
 import org.ojalgo.structure.Access1D;
+import org.ojalgo.structure.Structure1D.IntIndex;
 import org.ojalgo.type.context.NumberContext;
 
 /**
@@ -424,15 +428,139 @@ public abstract class ModelStrategy implements IntegerStrategy {
      */
     private static final double LATTICE_NOISE_REL = 1.0E-9;
 
+    /**
+     * The spacing between the objective values the best solution of any subtree can have, or null if there is
+     * none. With integer variables only, that is {@link Expression#getIntegerStep()} of the objective.
+     * <p>
+     * A continuous objective variable is accepted if it is implied integer at the optimum: improving the
+     * objective moves it towards limits that are integral whenever the integer variables are. Its own bound
+     * on that side must be integral, and so must the limit every constraint puts on it on that side, see
+     * {@link #isIntegralLimit(ExpressionsBasedModel, Expression, int, BigDecimal, BigDecimal, Access1D)}.
+     * Constraints that limit it only on the other side do not matter. Moving every such variable to its
+     * nearest limit keeps a feasible solution feasible (only constraints on the other side change, and they
+     * become slacker), does not make it worse, and puts its objective value on the lattice. So the best value
+     * in any subtree is on the lattice, which is all that pruning and proving optimality need, even though
+     * other solutions are not.
+     * <p>
+     * Typical is a makespan or maximum variable, minimised, that appears only in rows x ≥ (integer
+     * expression).
+     */
+    private static BigDecimal getObjectiveStep(final ExpressionsBasedModel model, final Expression objective, final Access1D<BigDecimal> origin) {
+
+        BigDecimal step = objective.getIntegerStep();
+        if (step != null || objective.isAnyQuadraticFactorNonZero()) {
+            return step;
+        }
+
+        boolean minimisation = model.getOptimisationSense() != Optimisation.Sense.MAX;
+        byte[] improving = new byte[model.countVariables()];
+        boolean continuous = false;
+        int scale = Integer.MIN_VALUE;
+
+        for (Entry<IntIndex, BigDecimal> entry : objective.getLinearEntrySet()) {
+            int index = entry.getKey().index;
+            BigDecimal weight = entry.getValue();
+            if (weight.signum() != 0) {
+                scale = Math.max(scale, weight.stripTrailingZeros().scale());
+                Variable variable = model.getVariable(index);
+                if (!variable.isInteger()) {
+                    boolean increase = weight.signum() < 0 == minimisation;
+                    BigDecimal bound = increase ? variable.getUpperLimit() : variable.getLowerLimit();
+                    if (bound != null && !ModelStrategy.isIntegral(bound)) {
+                        return null;
+                    }
+                    improving[index] = increase ? (byte) 1 : (byte) -1;
+                    continuous = true;
+                }
+            }
+        }
+
+        if (!continuous || scale > 8) {
+            return null;
+        }
+
+        BigInteger gcd = BigInteger.ZERO;
+        for (Entry<IntIndex, BigDecimal> entry : objective.getLinearEntrySet()) {
+            BigDecimal weight = entry.getValue();
+            if (weight.signum() != 0) {
+                gcd = gcd.gcd(weight.setScale(scale, RoundingMode.UNNECESSARY).unscaledValue());
+            }
+        }
+        if (gcd.equals(BigInteger.ONE) && scale > 0) {
+            return null;
+        }
+
+        if (!model.constraints().allMatch(constraint -> ModelStrategy.isLimitingIntegrally(model, constraint, improving, origin))) {
+            return null;
+        }
+
+        return new BigDecimal(gcd, scale);
+    }
+
+    /**
+     * Is the value this constraint limits the continuous variable {@code index} to integral whenever the
+     * integer variables are? With {@code a} its coefficient and {@code b} the limit (less any constant), the
+     * constraint must be linear, every other variable in it integer with a coefficient that is a multiple of
+     * {@code a}, and {@code b} a multiple of {@code a}.
+     */
+    private static boolean isIntegralLimit(final ExpressionsBasedModel model, final Expression constraint, final int index, final BigDecimal coefficient,
+            final BigDecimal limit, final Access1D<BigDecimal> origin) {
+
+        if (constraint.isAnyQuadraticFactorNonZero()) {
+            return false;
+        }
+
+        if (limit.subtract(constraint.evaluate(origin)).remainder(coefficient).signum() != 0) {
+            return false;
+        }
+
+        for (Entry<IntIndex, BigDecimal> entry : constraint.getLinearEntrySet()) {
+            int other = entry.getKey().index;
+            BigDecimal value = entry.getValue();
+            if (other != index && value.signum() != 0 && (!model.getVariable(other).isInteger() || value.remainder(coefficient).signum() != 0)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static boolean isIntegral(final BigDecimal value) {
+        return value.signum() == 0 || value.stripTrailingZeros().scale() <= 0;
+    }
+
+    /**
+     * Does this constraint limit each continuous objective variable in it, on the side the objective pushes
+     * it ({@code improving}: 1 up, -1 down, 0 not such a variable), to a value that is integral whenever the
+     * integer variables are? A constraint without a limit on that side does not limit it at all.
+     */
+    private static boolean isLimitingIntegrally(final ExpressionsBasedModel model, final Expression constraint, final byte[] improving,
+            final Access1D<BigDecimal> origin) {
+
+        for (Entry<IntIndex, BigDecimal> entry : constraint.getLinearEntrySet()) {
+            int index = entry.getKey().index;
+            BigDecimal coefficient = entry.getValue();
+            if (improving[index] != 0 && coefficient.signum() != 0) {
+                boolean upper = improving[index] > 0 == coefficient.signum() > 0;
+                BigDecimal limit = upper ? constraint.getUpperLimit() : constraint.getLowerLimit();
+                if (limit != null && !ModelStrategy.isIntegralLimit(model, constraint, index, coefficient, limit, origin)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     private Consumer<Optimisation.Result> myIncumbentListener = null;
     /**
      * One entry per integer variable, the entry is the global index of that integer variable
      */
     private final int[] myIndices;
     /**
-     * The objective value of any integer solution is {@code myObjectiveOffset + k * myObjectiveUnit} for some
-     * integer {@code k}; {@code myObjectiveUnit == 0} means the objective is not integral. Derived from
-     * {@link Expression#getIntegerStep()} of the model's objective.
+     * The best objective value of any subtree is {@code myObjectiveOffset + k * myObjectiveUnit} for some
+     * integer {@code k}; {@code myObjectiveUnit == 0} means the objective is not integral. See
+     * {@link #getObjectiveStep(ExpressionsBasedModel, Expression, Access1D)}.
      */
     private final double myObjectiveOffset;
     private final double myObjectiveUnit;
@@ -462,12 +590,13 @@ public abstract class ModelStrategy implements IntegerStrategy {
         }
 
         Expression objective = model.objective();
-        BigDecimal step = objective.getIntegerStep();
+        BigDecimal[] zeros = new BigDecimal[model.countVariables()];
+        Arrays.fill(zeros, BigDecimal.ZERO);
+        Access1D<BigDecimal> origin = Access1D.wrap(zeros);
+        BigDecimal step = ModelStrategy.getObjectiveStep(model, objective, origin);
         if (step != null) {
             myObjectiveUnit = step.doubleValue();
-            BigDecimal[] origin = new BigDecimal[model.countVariables()];
-            Arrays.fill(origin, BigDecimal.ZERO);
-            myObjectiveOffset = objective.evaluate(Access1D.wrap(origin)).doubleValue();
+            myObjectiveOffset = objective.evaluate(origin).doubleValue();
         } else {
             myObjectiveUnit = ZERO;
             myObjectiveOffset = ZERO;
@@ -658,8 +787,9 @@ public abstract class ModelStrategy implements IntegerStrategy {
     }
 
     /**
-     * @return true if the objective value of every integer solution lies on a known lattice: the objective is
-     *         linear in integer variables only, see {@link Expression#getIntegerStep()}
+     * @return true if the best objective value of every subtree lies on a known lattice: the objective is
+     *         linear in integer variables and continuous variables that are implied integer at the optimum,
+     *         see {@link #getObjectiveStep(ExpressionsBasedModel, Expression, Access1D)}
      */
     boolean isObjectiveIntegral() {
         return myObjectiveUnit > ZERO;
