@@ -49,8 +49,12 @@ import org.ojalgo.array.ArrayR064;
 import org.ojalgo.array.DenseArray;
 import org.ojalgo.function.constant.BigMath;
 import org.ojalgo.function.constant.PrimitiveMath;
+import org.ojalgo.function.multiary.AffineFunction;
+import org.ojalgo.function.multiary.MultiaryFunction;
 import org.ojalgo.function.multiary.MultiaryFunction.Quadratic;
+import org.ojalgo.function.multiary.QuadraticFunction;
 import org.ojalgo.function.special.MissingMath;
+import org.ojalgo.matrix.store.R064Store;
 import org.ojalgo.netio.BasicJson;
 import org.ojalgo.netio.BasicLogger;
 import org.ojalgo.netio.InMemoryFile;
@@ -857,6 +861,51 @@ public final class ExpressionsBasedModel implements Optimisation.Model {
          */
         protected Optimisation.Sense getSolverSense() {
             return null;
+        }
+
+        /**
+         * The objective function over the columns, as the model has it (the sense is not part of it), with
+         * the coefficients and the constant scaled by the objective's adjustment factor if
+         * {@link #ADJUSTED_OBJECTIVE}.
+         */
+        protected MultiaryFunction.TwiceDifferentiable<Double> toFunction(final Expression expression, final int arity, final ExpressionsBasedModel model,
+                final boolean adjusted) {
+
+            BigDecimal constant = expression.getConstant();
+            if (adjusted) {
+                constant = constant.multiply(BigDecimal.valueOf(expression.getAdjustmentFactor()));
+            }
+
+            if (expression.isAnyQuadraticFactorNonZero()) {
+
+                QuadraticFunction<Double> retVal = QuadraticFunction.factory(R064Store.FACTORY).make(arity);
+
+                for (IntRowColumn key : expression.getQuadraticKeySet()) {
+                    int row = model.indexOfFreeVariable(key.row);
+                    int col = model.indexOfFreeVariable(key.column);
+                    retVal.quadratic().set(row, col, expression.doubleValue(key, adjusted));
+                }
+
+                for (IntIndex key : expression.getLinearKeySet()) {
+                    retVal.linear().set(model.indexOfFreeVariable(key), expression.doubleValue(key, adjusted));
+                }
+
+                retVal.setConstant(constant);
+
+                return retVal;
+
+            } else {
+
+                AffineFunction<Double> retVal = AffineFunction.factory(R064Store.FACTORY).make(arity);
+
+                for (IntIndex key : expression.getLinearKeySet()) {
+                    retVal.linear().set(model.indexOfFreeVariable(key), expression.doubleValue(key, adjusted));
+                }
+
+                retVal.setConstant(constant);
+
+                return retVal;
+            }
         }
 
     }
