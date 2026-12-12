@@ -763,16 +763,18 @@ public final class IntegerSolver extends GenericSolver {
      * context ({@code options.feasibility}, 12 significant digits) is a relative 1e-11 test near a limit and
      * would discard genuine integer solutions for that noise, which turns the node into an infeasible leaf
      * and loses its subtree (22433, p0291). Candidates are therefore validated with
-     * {@link #CANDIDATE_FEASIBILITY}, consistent with what the LP delivers. If the point with its integer
-     * variables snapped to integers validates as well, that cleaner point is the one kept.
+     * {@link #CANDIDATE_FEASIBILITY}, consistent with what the LP delivers.
+     * <p>
+     * The point with its integer variables snapped to integers is tried first, and kept if it validates. It
+     * is the cleaner point, and the one that also validates when the relaxation solution does not: near a
+     * limit of 0 the tolerance is absolute, and only 0.5e-8. (enigma: a row activity of -6.6E-9 against an
+     * equality to 0 made an integer solution of the optimal value an infeasible leaf, and the solver returned
+     * a worse solution as optimal. With several workers the path to a node, and therefore its LP noise, varies
+     * from one solve to the next – about 1 in 1500 solves.)
      *
-     * @return The validated candidate, or null if the relaxation solution is not feasible
+     * @return The validated candidate, or null if neither point is feasible
      */
     private Optimisation.Result validIntegerCandidate(final Optimisation.Result relaxed, final ModelStrategy strategy) {
-
-        if (!myIntegerModel.validate(relaxed, CANDIDATE_FEASIBILITY, BasicLogger.NULL)) {
-            return null;
-        }
 
         Optimisation.Result snapped = this.snapIntegers(relaxed, strategy);
 
@@ -780,7 +782,11 @@ public final class IntegerSolver extends GenericSolver {
             return snapped;
         }
 
-        return relaxed;
+        if (myIntegerModel.validate(relaxed, CANDIDATE_FEASIBILITY, BasicLogger.NULL)) {
+            return relaxed;
+        }
+
+        return null;
     }
 
     @Override
