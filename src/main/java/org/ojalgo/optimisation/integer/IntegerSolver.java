@@ -28,6 +28,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.LongAdder;
@@ -49,6 +50,8 @@ import org.ojalgo.optimisation.Variable;
 import org.ojalgo.optimisation.integer.IntegerStrategy.CutConfiguration;
 import org.ojalgo.optimisation.integer.IntegerStrategy.RootCut;
 import org.ojalgo.structure.Access1D;
+import org.ojalgo.structure.Structure1D.IntIndex;
+import org.ojalgo.structure.Structure2D.IntRowColumn;
 import org.ojalgo.type.CalendarDateDuration;
 import org.ojalgo.type.TypeUtils;
 import org.ojalgo.type.context.NumberContext;
@@ -200,9 +203,9 @@ public final class IntegerSolver extends GenericSolver {
 
     /**
      * Tolerance for accepting a node LP solution as an integer solution, see
-     * {@link #validIntegerCandidate(Optimisation.Result, ModelStrategy)}: 8 significant digits, absolute
-     * 0.5e-8 near zero, roughly the accuracy of the LP solutions. The default feasibility context (12 digits)
-     * is tighter than that, so a returned solution can carry noise it would not accept; an LP polish of the
+     * {@link #isFeasibleCandidate(ExpressionsBasedModel, Access1D)}: 8 significant digits, absolute 0.5e-8
+     * near zero, roughly the accuracy of the LP solutions. The default feasibility context (12 digits) is
+     * tighter than that, so a returned solution can carry noise it would not accept; an LP polish of the
      * continuous part would remove it. Also the tolerance with which, if
      * {@link Optimisation.Options#validate}, the node LP solutions are validated: a node whose solution fails
      * that is pruned as infeasible.
@@ -758,19 +761,97 @@ public final class IntegerSolver extends GenericSolver {
     }
 
     /**
+     * Is the violation of the limits too large, with {@link #CANDIDATE_FEASIBILITY}?
+     *
+     * @param value     The value compared to the limits
+     * @param lower     The lower limit, negative infinity if none
+     * @param upper     The upper limit, positive infinity if none
+     * @param magnitude The size of what the value was computed from, the absolute sum of its terms, so that
+     *                  the noise of computing it is tolerated
+     */
+    private static boolean isViolated(final double value, final double lower, final double upper, final double magnitude) {
+
+        double scale = Math.max(magnitude, Math.abs(value));
+
+        if (value < lower) {
+            return lower - value > CANDIDATE_FEASIBILITY.error(Math.max(scale, Math.abs(lower)));
+        } else if (value > upper) {
+            return value - upper > CANDIDATE_FEASIBILITY.error(Math.max(scale, Math.abs(upper)));
+        } else {
+            return !Double.isFinite(value);
+        }
+    }
+
+    /**
+     * Does the point satisfy the model's variable limits, integrality and constraints, with
+     * {@link #CANDIDATE_FEASIBILITY}? The error of a row is relative to the magnitude of the terms its value
+     * is computed from, not only to its limit and value: a row with limit 0 is no more accurate than any
+     * other. (Relative to the limit, as
+     * {@link ExpressionsBasedModel#validate(Access1D, NumberContext, org.ojalgo.netio.BasicLogger)}, a limit
+     * of 0 tolerates only the absolute 0.5e-8. enigma has an equality to 0 with coefficients up to 8e5, and
+     * an activity of -6.6e-9 made an integer solution of the optimal value an infeasible leaf; the solver
+     * then returned a worse solution as optimal.) Never stricter than that validation.
+     */
+    static boolean isFeasibleCandidate(final ExpressionsBasedModel model, final Access1D<BigDecimal> point) {
+
+        List<Variable> variables = model.getVariables();
+
+        if (point.count() != variables.size()) {
+            return false;
+        }
+
+        for (int i = 0, limit = variables.size(); i < limit; i++) {
+
+            Variable variable = variables.get(i);
+            double value = point.doubleValue(i);
+
+            if (IntegerSolver.isViolated(value, variable.getLowerLimit(false, NEGATIVE_INFINITY), variable.getUpperLimit(false, POSITIVE_INFINITY), ZERO)) {
+                return false;
+            }
+
+            if (variable.isInteger() && Math.abs(value - Math.rint(value)) > CANDIDATE_FEASIBILITY.error(value)) {
+                return false;
+            }
+        }
+
+        for (Expression expression : model.getExpressions()) {
+
+            if (!expression.isConstraint()) {
+                continue;
+            }
+
+            double magnitude = ZERO;
+
+            for (Entry<IntIndex, BigDecimal> entry : expression.getLinearEntrySet()) {
+                magnitude += Math.abs(entry.getValue().doubleValue() * point.doubleValue(entry.getKey().index));
+            }
+
+            for (Entry<IntRowColumn, BigDecimal> entry : expression.getQuadraticEntrySet()) {
+                IntRowColumn key = entry.getKey();
+                magnitude += Math.abs(entry.getValue().doubleValue() * point.doubleValue(key.row) * point.doubleValue(key.column));
+            }
+
+            double value = expression.evaluate(point).doubleValue();
+
+            if (IntegerSolver.isViolated(value, expression.getLowerLimit(false, NEGATIVE_INFINITY), expression.getUpperLimit(false, POSITIVE_INFINITY),
+                    magnitude)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * A relaxation solution that passed the integrality test still carries LP-level noise (integer variables
      * at {@code 1.0000000000107}, row activities off their limits by 1e-11). The model's own feasibility
      * context ({@code options.feasibility}, 12 significant digits) is a relative 1e-11 test near a limit and
      * would discard genuine integer solutions for that noise, which turns the node into an infeasible leaf
      * and loses its subtree (22433, p0291). Candidates are therefore validated with
-     * {@link #CANDIDATE_FEASIBILITY}, consistent with what the LP delivers.
+     * {@link #isFeasibleCandidate(ExpressionsBasedModel, Access1D)}, consistent with what the LP delivers.
      * <p>
      * The point with its integer variables snapped to integers is tried first, and kept if it validates. It
-     * is the cleaner point, and the one that also validates when the relaxation solution does not: near a
-     * limit of 0 the tolerance is absolute, and only 0.5e-8. (enigma: a row activity of -6.6E-9 against an
-     * equality to 0 made an integer solution of the optimal value an infeasible leaf, and the solver returned
-     * a worse solution as optimal. With several workers the path to a node, and therefore its LP noise, varies
-     * from one solve to the next – about 1 in 1500 solves.)
+     * is the cleaner point, and may validate when the relaxation solution does not.
      *
      * @return The validated candidate, or null if neither point is feasible
      */
@@ -778,11 +859,11 @@ public final class IntegerSolver extends GenericSolver {
 
         Optimisation.Result snapped = this.snapIntegers(relaxed, strategy);
 
-        if (myIntegerModel.validate(snapped, CANDIDATE_FEASIBILITY, BasicLogger.NULL)) {
+        if (IntegerSolver.isFeasibleCandidate(myIntegerModel, snapped)) {
             return snapped;
         }
 
-        if (myIntegerModel.validate(relaxed, CANDIDATE_FEASIBILITY, BasicLogger.NULL)) {
+        if (IntegerSolver.isFeasibleCandidate(myIntegerModel, relaxed)) {
             return relaxed;
         }
 

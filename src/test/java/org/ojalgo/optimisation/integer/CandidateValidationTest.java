@@ -21,12 +21,16 @@
  */
 package org.ojalgo.optimisation.integer;
 
+import java.math.BigDecimal;
+
 import org.junit.jupiter.api.Test;
 import org.ojalgo.TestUtils;
 import org.ojalgo.netio.BasicLogger;
 import org.ojalgo.optimisation.ExpressionsBasedModel;
 import org.ojalgo.optimisation.ModelFileTest;
 import org.ojalgo.optimisation.Optimisation;
+import org.ojalgo.optimisation.Variable;
+import org.ojalgo.structure.Access1D;
 import org.ojalgo.type.context.NumberContext;
 
 /**
@@ -52,6 +56,68 @@ public class CandidateValidationTest extends OptimisationIntegerTests {
             return nodeKey.depth <= 20;
         }
 
+    }
+
+    /**
+     * x1, x2 binary, y1, y2 in [0,10], {@code balance: 800000 x1 - 800000 x2 + y1 - y2 = 0} (as enigma's
+     * BILANCIO: an equality to 0 with large coefficients) and {@code cap: y1 + y2 <= 15}.
+     */
+    private static ExpressionsBasedModel makeZeroLimitModel() {
+        ExpressionsBasedModel model = new ExpressionsBasedModel();
+        Variable x1 = model.newVariable("x1").binary();
+        Variable x2 = model.newVariable("x2").binary();
+        Variable y1 = model.newVariable("y1").lower(0).upper(10);
+        Variable y2 = model.newVariable("y2").lower(0).upper(10);
+        model.newExpression("balance").set(x1, 800000).set(x2, -800000).set(y1, 1).set(y2, -1).level(0);
+        model.newExpression("cap").set(y1, 1).set(y2, 1).upper(15);
+        return model;
+    }
+
+    private static Access1D<BigDecimal> point(final double x1, final double x2, final double y1, final double y2) {
+        return Access1D.wrap(new BigDecimal[] { BigDecimal.valueOf(x1), BigDecimal.valueOf(x2), BigDecimal.valueOf(y1), BigDecimal.valueOf(y2) });
+    }
+
+    /**
+     * Violations are still rejected: of a row, also where the row's terms are small, of a variable limit
+     * (also 6e-9 below a limit of 0, as before), of integrality, and a point of the wrong size.
+     */
+    @Test
+    public void testCandidateViolations() {
+
+        ExpressionsBasedModel model = CandidateValidationTest.makeZeroLimitModel();
+
+        TestUtils.assertTrue(IntegerSolver.isFeasibleCandidate(model, CandidateValidationTest.point(1.0, 1.0, 5.0, 5.0)));
+
+        TestUtils.assertFalse(IntegerSolver.isFeasibleCandidate(model, CandidateValidationTest.point(1.0, 0.0, 10.0, 0.0)));
+        TestUtils.assertFalse(IntegerSolver.isFeasibleCandidate(model, CandidateValidationTest.point(0.0, 0.0, 7.50001, 7.5)));
+        TestUtils.assertFalse(IntegerSolver.isFeasibleCandidate(model, CandidateValidationTest.point(0.0, 0.0, -1.0E-5, -1.0E-5)));
+        TestUtils.assertFalse(IntegerSolver.isFeasibleCandidate(model, CandidateValidationTest.point(0.0, 0.0, -6.0E-9, 0.0)));
+        TestUtils.assertFalse(IntegerSolver.isFeasibleCandidate(model, CandidateValidationTest.point(0.5, 0.5, 5.0, 5.0)));
+        TestUtils.assertFalse(IntegerSolver.isFeasibleCandidate(model, Access1D.wrap(new BigDecimal[] { BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE })));
+    }
+
+    /**
+     * LP noise in a row with limit 0 is accepted: the error is relative to the magnitude of the row's terms,
+     * not only to the limit. Validated relative to the limit, as the model does, both points are rejected.
+     * The row's activity is -6.6e-9 in both, and its terms are
+     * <ol>
+     * <li>1.6e6 (as enigma)
+     * <li>10
+     * </ol>
+     */
+    @Test
+    public void testCandidateZeroLimitNoise() {
+
+        ExpressionsBasedModel model = CandidateValidationTest.makeZeroLimitModel();
+        NumberContext relativeToLimit = NumberContext.of(8);
+
+        Access1D<BigDecimal> largeTerms = CandidateValidationTest.point(1.0, 1.0, 5.0 - 6.6E-9, 5.0);
+        TestUtils.assertFalse(model.validate(largeTerms, relativeToLimit, BasicLogger.NULL));
+        TestUtils.assertTrue(IntegerSolver.isFeasibleCandidate(model, largeTerms));
+
+        Access1D<BigDecimal> smallTerms = CandidateValidationTest.point(0.0, 0.0, 5.0 - 6.6E-9, 5.0);
+        TestUtils.assertFalse(model.validate(smallTerms, relativeToLimit, BasicLogger.NULL));
+        TestUtils.assertTrue(IntegerSolver.isFeasibleCandidate(model, smallTerms));
     }
 
     @Test
