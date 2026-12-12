@@ -868,11 +868,14 @@ public final class NodeSolver extends IntermediateSolver {
     }
 
     /**
-     * Validate the solution against the node model, with the given context rather than the model's own
-     * {@link Optimisation.Options#feasibility}.
+     * Validate the (LP) solution against the node model, as an integer candidate is validated against the
+     * integer model but without integrality, see
+     * {@link IntegerSolver#isFeasible(ExpressionsBasedModel, Access1D, boolean, BasicLogger)}.
+     *
+     * @param appender Where the first violation found is described, or null
      */
-    boolean validate(final Access1D<BigDecimal> solution, final NumberContext context, final BasicLogger appender) {
-        return this.getModel().validate(solution, context, appender);
+    boolean isFeasible(final Access1D<BigDecimal> solution, final BasicLogger appender) {
+        return IntegerSolver.isFeasible(this.getModel(), solution, false, appender);
     }
 
 }

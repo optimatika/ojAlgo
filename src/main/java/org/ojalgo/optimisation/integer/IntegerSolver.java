@@ -202,13 +202,13 @@ public final class IntegerSolver extends GenericSolver {
     public static final ModelIntegration INTEGRATION = new ModelIntegration();
 
     /**
-     * Tolerance for accepting a node LP solution as an integer solution, see
-     * {@link #isFeasibleCandidate(ExpressionsBasedModel, Access1D)}: 8 significant digits, absolute 0.5e-8
-     * near zero, roughly the accuracy of the LP solutions. The default feasibility context (12 digits) is
-     * tighter than that, so a returned solution can carry noise it would not accept; an LP polish of the
-     * continuous part would remove it. Also the tolerance with which, if
-     * {@link Optimisation.Options#validate}, the node LP solutions are validated: a node whose solution fails
-     * that is pruned as infeasible.
+     * Tolerance for accepting a node LP solution as an integer solution, and with which, if
+     * {@link Optimisation.Options#validate}, the node LP solutions are validated (a node whose solution fails
+     * that is pruned as infeasible), see
+     * {@link #isFeasible(ExpressionsBasedModel, Access1D, boolean, BasicLogger)}: 8 significant digits,
+     * absolute 0.5e-8 near zero, roughly the accuracy of the LP solutions. The default feasibility context
+     * (12 digits) is tighter than that, so a returned solution can carry noise it would not accept; an LP
+     * polish of the continuous part would remove it.
      */
     private static final NumberContext CANDIDATE_FEASIBILITY = NumberContext.of(8);
     /**
@@ -787,16 +787,22 @@ public final class IntegerSolver extends GenericSolver {
      * {@link #CANDIDATE_FEASIBILITY}? The error of a row is relative to the magnitude of the terms its value
      * is computed from, not only to its limit and value: a row with limit 0 is no more accurate than any
      * other. (Relative to the limit, as
-     * {@link ExpressionsBasedModel#validate(Access1D, NumberContext, org.ojalgo.netio.BasicLogger)}, a limit
-     * of 0 tolerates only the absolute 0.5e-8. enigma has an equality to 0 with coefficients up to 8e5, and
-     * an activity of -6.6e-9 made an integer solution of the optimal value an infeasible leaf; the solver
-     * then returned a worse solution as optimal.) Never stricter than that validation.
+     * {@link ExpressionsBasedModel#validate(Access1D, NumberContext, BasicLogger)}, a limit of 0 tolerates
+     * only the absolute 0.5e-8. enigma has an equality to 0 with coefficients up to 8e5, and an activity of
+     * -6.6e-9 made an integer solution of the optimal value an infeasible leaf; the solver then returned a
+     * worse solution as optimal.) Never stricter than that validation.
+     *
+     * @param integral Whether the integer variables must have integer values – not for a node LP solution
+     * @param appender Where the first violation found is described, or null
      */
-    static boolean isFeasibleCandidate(final ExpressionsBasedModel model, final Access1D<BigDecimal> point) {
+    static boolean isFeasible(final ExpressionsBasedModel model, final Access1D<BigDecimal> point, final boolean integral, final BasicLogger appender) {
 
         List<Variable> variables = model.getVariables();
 
         if (point.count() != variables.size()) {
+            if (appender != null) {
+                appender.println("{} values for {} variables", point.count(), variables.size());
+            }
             return false;
         }
 
@@ -806,10 +812,16 @@ public final class IntegerSolver extends GenericSolver {
             double value = point.doubleValue(i);
 
             if (IntegerSolver.isViolated(value, variable.getLowerLimit(false, NEGATIVE_INFINITY), variable.getUpperLimit(false, POSITIVE_INFINITY), ZERO)) {
+                if (appender != null) {
+                    appender.println("{} ! {}", value, variable);
+                }
                 return false;
             }
 
-            if (variable.isInteger() && Math.abs(value - Math.rint(value)) > CANDIDATE_FEASIBILITY.error(value)) {
+            if (integral && variable.isInteger() && Math.abs(value - Math.rint(value)) > CANDIDATE_FEASIBILITY.error(value)) {
+                if (appender != null) {
+                    appender.println("{} ! Integer: {}", value, variable.getName());
+                }
                 return false;
             }
         }
@@ -835,6 +847,9 @@ public final class IntegerSolver extends GenericSolver {
 
             if (IntegerSolver.isViolated(value, expression.getLowerLimit(false, NEGATIVE_INFINITY), expression.getUpperLimit(false, POSITIVE_INFINITY),
                     magnitude)) {
+                if (appender != null) {
+                    appender.println("{} ! {}", value, expression);
+                }
                 return false;
             }
         }
@@ -848,7 +863,8 @@ public final class IntegerSolver extends GenericSolver {
      * context ({@code options.feasibility}, 12 significant digits) is a relative 1e-11 test near a limit and
      * would discard genuine integer solutions for that noise, which turns the node into an infeasible leaf
      * and loses its subtree (22433, p0291). Candidates are therefore validated with
-     * {@link #isFeasibleCandidate(ExpressionsBasedModel, Access1D)}, consistent with what the LP delivers.
+     * {@link #isFeasible(ExpressionsBasedModel, Access1D, boolean, BasicLogger)}, consistent with what the LP
+     * delivers.
      * <p>
      * The point with its integer variables snapped to integers is tried first, and kept if it validates. It
      * is the cleaner point, and may validate when the relaxation solution does not.
@@ -859,11 +875,11 @@ public final class IntegerSolver extends GenericSolver {
 
         Optimisation.Result snapped = this.snapIntegers(relaxed, strategy);
 
-        if (IntegerSolver.isFeasibleCandidate(myIntegerModel, snapped)) {
+        if (IntegerSolver.isFeasible(myIntegerModel, snapped, true, null)) {
             return snapped;
         }
 
-        if (IntegerSolver.isFeasibleCandidate(myIntegerModel, relaxed)) {
+        if (IntegerSolver.isFeasible(myIntegerModel, relaxed, true, null)) {
             return relaxed;
         }
 
@@ -1282,7 +1298,7 @@ public final class IntegerSolver extends GenericSolver {
                     nodePrinter.println("Node solved to optimality!");
                 }
 
-                if (options.validate && !nodeSolver.validate(nodeResult, CANDIDATE_FEASIBILITY, nodePrinter)) {
+                if (options.validate && !nodeSolver.isFeasible(nodeResult, nodePrinter)) {
                     // This should not be possible. There is a bug somewhere.
                     if (nodePrinter != null) {
                         nodePrinter.println("Node solution marked as OPTIMAL, but is actually INVALID/INFEASIBLE/FAILED. Stop this branch!");

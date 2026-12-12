@@ -26,6 +26,8 @@ import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 import org.ojalgo.TestUtils;
 import org.ojalgo.netio.BasicLogger;
+import org.ojalgo.netio.CharacterRing;
+import org.ojalgo.netio.CharacterRing.RingLogger;
 import org.ojalgo.optimisation.ExpressionsBasedModel;
 import org.ojalgo.optimisation.ModelFileTest;
 import org.ojalgo.optimisation.Optimisation;
@@ -86,14 +88,14 @@ public class CandidateValidationTest extends OptimisationIntegerTests {
 
         ExpressionsBasedModel model = CandidateValidationTest.makeZeroLimitModel();
 
-        TestUtils.assertTrue(IntegerSolver.isFeasibleCandidate(model, CandidateValidationTest.point(1.0, 1.0, 5.0, 5.0)));
+        TestUtils.assertTrue(IntegerSolver.isFeasible(model, CandidateValidationTest.point(1.0, 1.0, 5.0, 5.0), true, null));
 
-        TestUtils.assertFalse(IntegerSolver.isFeasibleCandidate(model, CandidateValidationTest.point(1.0, 0.0, 10.0, 0.0)));
-        TestUtils.assertFalse(IntegerSolver.isFeasibleCandidate(model, CandidateValidationTest.point(0.0, 0.0, 7.50001, 7.5)));
-        TestUtils.assertFalse(IntegerSolver.isFeasibleCandidate(model, CandidateValidationTest.point(0.0, 0.0, -1.0E-5, -1.0E-5)));
-        TestUtils.assertFalse(IntegerSolver.isFeasibleCandidate(model, CandidateValidationTest.point(0.0, 0.0, -6.0E-9, 0.0)));
-        TestUtils.assertFalse(IntegerSolver.isFeasibleCandidate(model, CandidateValidationTest.point(0.5, 0.5, 5.0, 5.0)));
-        TestUtils.assertFalse(IntegerSolver.isFeasibleCandidate(model, Access1D.wrap(new BigDecimal[] { BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE })));
+        TestUtils.assertFalse(IntegerSolver.isFeasible(model, CandidateValidationTest.point(1.0, 0.0, 10.0, 0.0), true, null));
+        TestUtils.assertFalse(IntegerSolver.isFeasible(model, CandidateValidationTest.point(0.0, 0.0, 7.50001, 7.5), true, null));
+        TestUtils.assertFalse(IntegerSolver.isFeasible(model, CandidateValidationTest.point(0.0, 0.0, -1.0E-5, -1.0E-5), true, null));
+        TestUtils.assertFalse(IntegerSolver.isFeasible(model, CandidateValidationTest.point(0.0, 0.0, -6.0E-9, 0.0), true, null));
+        TestUtils.assertFalse(IntegerSolver.isFeasible(model, CandidateValidationTest.point(0.5, 0.5, 5.0, 5.0), true, null));
+        TestUtils.assertFalse(IntegerSolver.isFeasible(model, Access1D.wrap(new BigDecimal[] { BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE }), true, null));
     }
 
     /**
@@ -113,11 +115,30 @@ public class CandidateValidationTest extends OptimisationIntegerTests {
 
         Access1D<BigDecimal> largeTerms = CandidateValidationTest.point(1.0, 1.0, 5.0 - 6.6E-9, 5.0);
         TestUtils.assertFalse(model.validate(largeTerms, relativeToLimit, BasicLogger.NULL));
-        TestUtils.assertTrue(IntegerSolver.isFeasibleCandidate(model, largeTerms));
+        TestUtils.assertTrue(IntegerSolver.isFeasible(model, largeTerms, true, null));
 
         Access1D<BigDecimal> smallTerms = CandidateValidationTest.point(0.0, 0.0, 5.0 - 6.6E-9, 5.0);
         TestUtils.assertFalse(model.validate(smallTerms, relativeToLimit, BasicLogger.NULL));
-        TestUtils.assertTrue(IntegerSolver.isFeasibleCandidate(model, smallTerms));
+        TestUtils.assertTrue(IntegerSolver.isFeasible(model, smallTerms, true, null));
+    }
+
+    /**
+     * A node LP solution is validated without integrality, and the first violation found is described.
+     */
+    @Test
+    public void testNodeSolution() {
+
+        ExpressionsBasedModel model = CandidateValidationTest.makeZeroLimitModel();
+
+        Access1D<BigDecimal> fractional = CandidateValidationTest.point(0.5, 0.5, 5.0 - 6.6E-9, 5.0);
+        TestUtils.assertTrue(IntegerSolver.isFeasible(model, fractional, false, null));
+        TestUtils.assertFalse(IntegerSolver.isFeasible(model, fractional, true, null));
+
+        RingLogger appender = CharacterRing.newRingLogger();
+        TestUtils.assertFalse(IntegerSolver.isFeasible(model, CandidateValidationTest.point(0.5, 0.5, 7.50001, 7.5), false, appender));
+        StringBuilder described = new StringBuilder();
+        appender.flush(described);
+        TestUtils.assertTrue(described.toString(), described.toString().contains(" ! "));
     }
 
     @Test
