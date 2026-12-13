@@ -411,11 +411,6 @@ public abstract class ModelStrategy implements IntegerStrategy {
     }
 
     /**
-     * Cuts are useful if they move the LP bound of the node by more than this, relative to the bound (at
-     * least 1).
-     */
-    static final double CUT_IMPROVEMENT = 1.0E-4;
-    /**
      * Absolute tolerance, as a fraction of the lattice unit, when rounding objective values to the lattice.
      */
     private static final double LATTICE_EPS = 1.0E-6;
@@ -427,6 +422,11 @@ public abstract class ModelStrategy implements IntegerStrategy {
      * Relative (to the objective value) tolerance for LP noise in objective values.
      */
     private static final double LATTICE_NOISE_REL = 1.0E-9;
+    /**
+     * Cuts are useful if they move the LP bound of the node by more than this, relative to the bound (at
+     * least 1).
+     */
+    static final double CUT_IMPROVEMENT = 1.0E-4;
 
     /**
      * The spacing between the objective values the best solution of any subtree can have, or null if there is
@@ -486,15 +486,15 @@ public abstract class ModelStrategy implements IntegerStrategy {
                 gcd = gcd.gcd(weight.setScale(scale, RoundingMode.UNNECESSARY).unscaledValue());
             }
         }
-        if (gcd.equals(BigInteger.ONE) && scale > 0) {
-            return null;
-        }
-
-        if (!model.constraints().allMatch(constraint -> ModelStrategy.isLimitingIntegrally(model, constraint, improving, origin))) {
+        if ((gcd.equals(BigInteger.ONE) && scale > 0) || !model.constraints().allMatch(constraint -> ModelStrategy.isLimitingIntegrally(model, constraint, improving, origin))) {
             return null;
         }
 
         return new BigDecimal(gcd, scale);
+    }
+
+    private static boolean isIntegral(final BigDecimal value) {
+        return value.signum() == 0 || value.stripTrailingZeros().scale() <= 0;
     }
 
     /**
@@ -506,11 +506,7 @@ public abstract class ModelStrategy implements IntegerStrategy {
     private static boolean isIntegralLimit(final ExpressionsBasedModel model, final Expression constraint, final int index, final BigDecimal coefficient,
             final BigDecimal limit, final Access1D<BigDecimal> origin) {
 
-        if (constraint.isAnyQuadraticFactorNonZero()) {
-            return false;
-        }
-
-        if (limit.subtract(constraint.evaluate(origin)).remainder(coefficient).signum() != 0) {
+        if (constraint.isAnyQuadraticFactorNonZero() || (limit.subtract(constraint.evaluate(origin)).remainder(coefficient).signum() != 0)) {
             return false;
         }
 
@@ -523,10 +519,6 @@ public abstract class ModelStrategy implements IntegerStrategy {
         }
 
         return true;
-    }
-
-    private static boolean isIntegral(final BigDecimal value) {
-        return value.signum() == 0 || value.stripTrailingZeros().scale() <= 0;
     }
 
     /**
@@ -630,7 +622,7 @@ public abstract class ModelStrategy implements IntegerStrategy {
 
         for (int i = 0; i < retVal.size(); i++) {
             Comparator<NodeKey> prio = retVal.get(i);
-            if (prio == NodeKey.MIN_OBJECTIVE || prio == NodeKey.MAX_OBJECTIVE) {
+            if (prio == NodeKey.BEST_BOUND_SEARCH) {
                 if (myOptimisationSense == Optimisation.Sense.MIN) {
                     retVal.set(i, NodeKey.MIN_OBJECTIVE);
                 } else if (myOptimisationSense == Optimisation.Sense.MAX) {

@@ -483,7 +483,7 @@ public interface IntegerStrategy {
      */
     static ConfigurableStrategy newConfigurable() {
 
-        Comparator<NodeKey>[] definitions = (Comparator<NodeKey>[]) new Comparator<?>[] { NodeKey.MIN_OBJECTIVE, NodeKey.DEPTH_FIRST_SEARCH,
+        Comparator<NodeKey>[] definitions = (Comparator<NodeKey>[]) new Comparator<?>[] { NodeKey.BEST_BOUND_SEARCH, NodeKey.DEPTH_FIRST_SEARCH,
                 NodeKey.BREADTH_FIRST_SEARCH };
 
         NumberContext integrality = NumberContext.of(12, 8);

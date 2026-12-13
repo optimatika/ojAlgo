@@ -29,6 +29,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
+import org.ojalgo.ProgrammingError;
 import org.ojalgo.array.operation.COPY;
 import org.ojalgo.netio.BasicLogger;
 import org.ojalgo.optimisation.ExpressionsBasedModel;
@@ -60,6 +61,15 @@ public final class NodeKey implements Comparable<NodeKey> {
 
     }
 
+    /**
+     * At run time this will be replaced by either {@link NodeKey#MIN_OBJECTIVE} or
+     * {@link NodeKey#MAX_OBJECTIVE} depending on the sense.
+     */
+    public static final Comparator<NodeKey> BEST_BOUND_SEARCH = (key1, key2) -> {
+        ProgrammingError.throwForIllegalInvocation();
+        return 0;
+    };
+
     public static final Comparator<NodeKey> BREADTH_FIRST_SEARCH = Comparator.comparingInt((final NodeKey nk) -> nk.depth).thenComparingLong(nk -> nk.sequence);
 
     public static final Comparator<NodeKey> DEPTH_FIRST_SEARCH = Comparator.comparingInt((final NodeKey nk) -> -nk.depth).thenComparingLong(nk -> -nk.sequence);
@@ -72,17 +82,17 @@ public final class NodeKey implements Comparable<NodeKey> {
 
     /**
      * Largest (parent node) objective function value first, then the smallest depth, then the largest
-     * displacement.
+     * displacement, then the smallest sequence number.
      */
     public static final Comparator<NodeKey> MAX_OBJECTIVE = Comparator.comparingDouble((final NodeKey nk) -> -nk.objective).thenComparingInt(nk -> nk.depth)
-            .thenComparingDouble(nk -> -nk.displacement);
+            .thenComparingDouble(nk -> -nk.displacement).thenComparingLong(nk -> nk.sequence);
 
     /**
      * Smallest (parent node) objective function value first, then the smallest depth, then the largest
-     * displacement.
+     * displacement, then the smallest sequence number.
      */
     public static final Comparator<NodeKey> MIN_OBJECTIVE = Comparator.comparingDouble((final NodeKey nk) -> nk.objective).thenComparingInt(nk -> nk.depth)
-            .thenComparingDouble(nk -> -nk.displacement);
+            .thenComparingDouble(nk -> -nk.displacement).thenComparingLong(nk -> nk.sequence);
 
     public static final Comparator<NodeKey> SMALL_DISPLACEMENT = Comparator.comparingDouble((final NodeKey nk) -> nk.displacement);
 
@@ -102,16 +112,6 @@ public final class NodeKey implements Comparable<NodeKey> {
     private static final BigDecimal INT_MIN = BigDecimal.valueOf(Integer.MIN_VALUE);
 
     static final double MINIMUM_DISPLACEMENT = 1E-9;
-
-    /**
-     * The root node, with the variables fixed that all constraints together imply can have only one value.
-     *
-     * @return null if there is no solution
-     */
-    static NodeKey newRoot(final ExpressionsBasedModel integerModel, final BoundPropagator propagator) {
-        NodeKey retVal = new NodeKey(integerModel);
-        return propagator.propagateRoot(retVal.myLowerBounds, retVal.myUpperBounds) ? retVal : null;
-    }
 
     /**
      * Apply this node's bounds to a model variable, but only ever tightening: the node model may already
@@ -179,6 +179,16 @@ public final class NodeKey implements Comparable<NodeKey> {
      */
     static boolean isBranchable(final double value) {
         return Integer.MIN_VALUE < value && value < Integer.MAX_VALUE;
+    }
+
+    /**
+     * The root node, with the variables fixed that all constraints together imply can have only one value.
+     *
+     * @return null if there is no solution
+     */
+    static NodeKey newRoot(final ExpressionsBasedModel integerModel, final BoundPropagator propagator) {
+        NodeKey retVal = new NodeKey(integerModel);
+        return propagator.propagateRoot(retVal.myLowerBounds, retVal.myUpperBounds) ? retVal : null;
     }
 
     /**
@@ -547,20 +557,6 @@ public final class NodeKey implements Comparable<NodeKey> {
     }
 
     /**
-     * Are the integer variables within the bounds of this node? If it's the relaxed solution of the same node
-     * before its bounds were tightened, it is then still that.
-     */
-    boolean isWithinBounds(final Access1D<?> solution, final ModelStrategy strategy) {
-        for (int idx = 0; idx < myLowerBounds.length; idx++) {
-            double value = solution.doubleValue(strategy.getIndex(idx));
-            if (value < this.getLowerBound(idx) - BOUND_TOLERANCE || value > this.getUpperBound(idx) + BOUND_TOLERANCE) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
      * If not, the bound propagation found that there is no solution when this branch was created. It should
      * not be evaluated, and its bounds should not be used.
      */
@@ -574,6 +570,20 @@ public final class NodeKey implements Comparable<NodeKey> {
 
     boolean isUpperBranch() {
         return myUpperBranch;
+    }
+
+    /**
+     * Are the integer variables within the bounds of this node? If it's the relaxed solution of the same node
+     * before its bounds were tightened, it is then still that.
+     */
+    boolean isWithinBounds(final Access1D<?> solution, final ModelStrategy strategy) {
+        for (int idx = 0; idx < myLowerBounds.length; idx++) {
+            double value = solution.doubleValue(strategy.getIndex(idx));
+            if (value < this.getLowerBound(idx) - BOUND_TOLERANCE || value > this.getUpperBound(idx) + BOUND_TOLERANCE) {
+                return false;
+            }
+        }
+        return true;
     }
 
     void setNodeState(final ExpressionsBasedModel model, final ModelStrategy strategy) {

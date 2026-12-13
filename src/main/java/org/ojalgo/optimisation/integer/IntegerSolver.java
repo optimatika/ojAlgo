@@ -935,8 +935,7 @@ public final class IntegerSolver extends GenericSolver {
 
         List<Comparator<NodeKey>> workerPriorities = myStrategy.getWorkerPriorities(options.getParallelism());
         for (Comparator<NodeKey> workerPriority : workerPriorities) {
-            MultiviewSet<NodeKey>.PrioritisedView view = myDeferredNodes.newView(workerPriority);
-            views.put(workerPriority, view);
+            MultiviewSet<NodeKey>.PrioritisedView view = views.computeIfAbsent(workerPriority, myDeferredNodes::newView);
             if (mySense == Optimisation.Sense.MIN && workerPriority == NodeKey.MIN_OBJECTIVE) {
                 myBoundView = view;
             } else if (mySense == Optimisation.Sense.MAX && workerPriority == NodeKey.MAX_OBJECTIVE) {
@@ -948,7 +947,7 @@ public final class IntegerSolver extends GenericSolver {
 
             boolean workerNormalExit = solverNormalExit.get();
 
-            MultiviewSet<NodeKey>.PrioritisedView view = views.computeIfAbsent(workerPriority, myDeferredNodes::newView);
+            MultiviewSet<NodeKey>.PrioritisedView view = views.get(workerPriority);
 
             RingLogger nodePrinter = this.newPrinter();
             BoundPropagator propagator = myPropagator.newInstance();
