@@ -78,6 +78,39 @@ public class R064CSCTest extends MatrixStoreTests {
         }
     }
 
+    /**
+     * firstInRow/firstInColumn is the index of the first non-zero element, and limitOfRow/limitOfColumn the
+     * index of the last one + 1. (Row 1 and column 2 have no non-zero elements.)
+     */
+    @Test
+    public void testFirstAndLimit() {
+
+        // [ 0 1 0 2 ]
+        // [ 0 0 0 0 ]
+        // [ 3 0 0 0 ]
+        // [ 0 4 0 5 ]
+        double[] values = { 3.0, 1.0, 4.0, 2.0, 5.0 };
+        int[] rowIndices = { 2, 0, 3, 0, 3 };
+        int[] columnPointers = { 0, 1, 3, 3, 5 };
+        R064CSC matrix = new R064CSC(4, 4, values, rowIndices, columnPointers);
+
+        R064CSCTest.validateStructure(matrix);
+
+        TestUtils.assertEquals(1, matrix.firstInRow(0));
+        TestUtils.assertEquals(4, matrix.limitOfRow(0));
+        TestUtils.assertEquals(0, matrix.firstInRow(2));
+        TestUtils.assertEquals(1, matrix.limitOfRow(2));
+        TestUtils.assertEquals(1, matrix.firstInRow(3));
+        TestUtils.assertEquals(4, matrix.limitOfRow(3));
+
+        TestUtils.assertEquals(2, matrix.firstInColumn(0));
+        TestUtils.assertEquals(3, matrix.limitOfColumn(0));
+        TestUtils.assertEquals(0, matrix.firstInColumn(1));
+        TestUtils.assertEquals(4, matrix.limitOfColumn(1));
+        TestUtils.assertEquals(0, matrix.firstInColumn(3));
+        TestUtils.assertEquals(4, matrix.limitOfColumn(3));
+    }
+
     @Test
     public void testMatrixMatrixMultiplication() {
 
@@ -150,6 +183,44 @@ public class R064CSCTest extends MatrixStoreTests {
 
         for (int i = 0; i < 3; i++) {
             TestUtils.assertEquals(expectedSparse[i], result.doubleValue(i, 0));
+        }
+    }
+
+    /**
+     * Products with a dense matrix, the sparse one on either side, equal those with a dense copy of it – for
+     * all the sizes that have multiplication kernels of their own.
+     */
+    @Test
+    public void testMultiplyMatchesDense() {
+
+        for (int n = 1; n <= 12; n++) {
+
+            R064CSC.Builder builder = R064CSC.newBuilder(n, n);
+            for (int i = 0; i < n; i++) {
+                builder.set(i, i, 2.0);
+                if (i > 0) {
+                    builder.set(i, i - 1, -1.0);
+                    builder.set(i - 1, i, -1.0);
+                }
+            }
+            R064CSC sparse = builder.build();
+            R064Store dense = R064Store.FACTORY.copy(sparse);
+
+            for (int k : new int[] { 1, 3, n }) {
+
+                R064Store right = R064Store.FACTORY.make(n, k);
+                R064Store left = R064Store.FACTORY.make(k, n);
+                for (int i = 0; i < n; i++) {
+                    for (int j = 0; j < k; j++) {
+                        right.set(i, j, 1.0 + i + 10.0 * j);
+                        left.set(j, i, 1.0 + j + 10.0 * i);
+                    }
+                }
+
+                String message = "n=" + n + ", k=" + k;
+                TestUtils.assertEquals(message, dense.multiply(right), sparse.multiply(right), ACCURACY);
+                TestUtils.assertEquals(message, left.multiply(dense), left.multiply(sparse), ACCURACY);
+            }
         }
     }
 

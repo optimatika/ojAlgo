@@ -584,11 +584,11 @@ public final class R064CSC extends CompressedSparseR064 {
 
     @Override
     public int limitOfColumn(final int col) {
-        // Return the row index of the last non-zero element in column col
+        // Return the row index of the last non-zero element in column col, + 1
         int start = pointers[col];
         int end = pointers[col + 1];
         if (start < end) {
-            return indices[end - 1];
+            return indices[end - 1] + 1;
         } else {
             return super.limitOfColumn(col);
         }
@@ -596,14 +596,14 @@ public final class R064CSC extends CompressedSparseR064 {
 
     @Override
     public int limitOfRow(final int row) {
-        // Return the column index of the last non-zero element in row row
+        // Return the column index of the last non-zero element in row row, + 1
         // We need to scan through each column from the end to find the last occurrence
         for (int col = this.getColDim() - 1; col >= 0; col--) {
             int start = pointers[col];
             int end = pointers[col + 1];
             for (int i = end - 1; i >= start; i--) {
                 if (indices[i] == row) {
-                    return col;
+                    return col + 1;
                 }
             }
         }
