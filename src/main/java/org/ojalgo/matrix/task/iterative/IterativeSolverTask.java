@@ -40,7 +40,7 @@ import org.ojalgo.matrix.store.MatrixStore;
 import org.ojalgo.matrix.store.PhysicalStore;
 import org.ojalgo.matrix.store.R064Store;
 import org.ojalgo.matrix.store.RowsSupplier;
-import org.ojalgo.matrix.store.SparseStore;
+import org.ojalgo.matrix.store.SparseStructure2D;
 import org.ojalgo.matrix.task.SolverTask;
 import org.ojalgo.netio.BasicLogger;
 import org.ojalgo.structure.Access1D;
@@ -193,21 +193,7 @@ public abstract class IterativeSolverTask implements SolverTask<Double> {
 
         List<Equation> retVal = new ArrayList<>(nbEquations);
 
-        if (body instanceof SparseStore) {
-
-            for (int i = 0; i < nbEquations; i++) {
-                Equation row = Equation.sparse(i, nbVariables);
-                retVal.add(row);
-                row.setRHS(rhs.doubleValue(i));
-            }
-
-            for (ElementView2D<?, ?> element : ((SparseStore<?>) body).nonzeros()) {
-                int i = Math.toIntExact(element.row());
-                long j = element.column();
-                retVal.get(i).set(j, element.doubleValue());
-            }
-
-        } else if (body instanceof RowsSupplier) {
+        if (body instanceof RowsSupplier) {
 
             for (int i = 0; i < nbEquations; i++) {
                 retVal.add(Equation.wrap(((RowsSupplier<?>) body).getRow(i), i, rhs.doubleValue(i)));
@@ -226,6 +212,20 @@ public abstract class IterativeSolverTask implements SolverTask<Double> {
                     int i = Math.toIntExact(element.index());
                     retVal.get(i).set(j, element.doubleValue());
                 }
+            }
+
+        } else if (body instanceof SparseStructure2D) {
+
+            for (int i = 0; i < nbEquations; i++) {
+                Equation row = Equation.sparse(i, nbVariables);
+                retVal.add(row);
+                row.setRHS(rhs.doubleValue(i));
+            }
+
+            for (ElementView2D<?, ?> element : body.nonzeros()) {
+                int i = Math.toIntExact(element.row());
+                long j = element.column();
+                retVal.get(i).set(j, element.doubleValue());
             }
 
         } else {

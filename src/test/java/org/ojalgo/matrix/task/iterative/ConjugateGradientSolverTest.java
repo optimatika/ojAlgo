@@ -7,7 +7,10 @@ import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 import org.ojalgo.TestUtils;
+import org.ojalgo.array.SparseArray;
+import org.ojalgo.equation.Equation;
 import org.ojalgo.matrix.store.MatrixStore;
+import org.ojalgo.matrix.store.R064CSC;
 import org.ojalgo.matrix.store.R064Store;
 import org.ojalgo.matrix.store.RawStore;
 import org.ojalgo.netio.BasicLogger;
@@ -17,7 +20,7 @@ public class ConjugateGradientSolverTest extends TaskIterativeTests {
 
     static final NumberContext ACCURACY = NumberContext.of(8);
 
-    static void doTestAllPreconditioners(final RawStore body, final R064Store expected, final R064Store rhs) {
+    static void doTestAllPreconditioners(final MatrixStore<Double> body, final R064Store expected, final R064Store rhs) {
 
         for (Supplier<Preconditioner> factory : PRECONDITIONERS) {
             Preconditioner preconditioner = factory.get();
@@ -222,6 +225,41 @@ public class ConjugateGradientSolverTest extends TaskIterativeTests {
             BasicLogger.debug("Poisson 1D n=12 test");
         }
         // Allow up to dimension iterations (CG exact in at most n steps)
+        ConjugateGradientSolverTest.doTestAllPreconditioners(body, expected, rhs);
+    }
+
+    /**
+     * Same system as {@link #testPoisson1DLength12()} but with an {@link R064CSC} body. The equations must
+     * be sparse – a dense row per equation does not scale to large sparse systems.
+     */
+    @Test
+    public void testPoisson1DLength12CSC() {
+
+        int n = 12;
+
+        R064CSC.Builder builder = R064CSC.newBuilder(n, n);
+        for (int i = 0; i < n; i++) {
+            builder.set(i, i, 2.0);
+            if (i > 0) {
+                builder.set(i, i - 1, NEG);
+            }
+            if (i < n - 1) {
+                builder.set(i, i + 1, NEG);
+            }
+        }
+        R064CSC body = builder.build();
+
+        double[] xVals = new double[n];
+        for (int i = 0; i < n; i++) {
+            xVals[i] = i + 1;
+        }
+        R064Store expected = R064Store.FACTORY.column(xVals);
+        R064Store rhs = TaskIterativeTests.rhs(body, expected);
+
+        for (Equation equation : IterativeSolverTask.toListOfRows(body, rhs)) {
+            TestUtils.assertTrue(equation.getBody() instanceof SparseArray);
+        }
+
         ConjugateGradientSolverTest.doTestAllPreconditioners(body, expected, rhs);
     }
 

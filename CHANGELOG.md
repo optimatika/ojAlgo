@@ -16,6 +16,7 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 #### org.ojalgo.matrix
 
 - Multiplying an `R064CSC` or `R064CSR` with a dense matrix, on either side – `multiply(MatrixStore)` – gave wrong results. Their `limitOfColumn(int)` and `limitOfRow(int)` returned the index of the last non-zero element, rather than that index + 1, so the multiplication could leave out the last non-zero element of a row or column.
+- The iterative solvers – all `IterativeSolverTask` subclasses, such as `ConjugateGradientSolver` – made a dense row of each equation when the body was an `R064CSC` or an `R064CSR`, and ran out of memory on large sparse systems. Any `SparseStructure2D` body now gives sparse rows, as a `SparseStore` body already did – also a `RowsSupplier.Selection` or a `ColumnsSupplier.Selection`.
 
 ## [58.1.0] – 2026-12-13
 
