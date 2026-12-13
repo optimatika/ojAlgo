@@ -11,6 +11,8 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 > Corresponds to changes in the `develop` branch since the last release
 
+## [58.1.0] – 2026-12-13
+
 ### Added
 
 #### org.ojalgo.netio
