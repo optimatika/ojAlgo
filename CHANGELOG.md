@@ -11,6 +11,8 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 > Corresponds to changes in the `develop` branch since the last release
 
+## [58.1.1] – 2026-12-14
+
 ### Fixed
 
 #### org.ojalgo.matrix
