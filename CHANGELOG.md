@@ -11,6 +11,12 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 > Corresponds to changes in the `develop` branch since the last release
 
+### Fixed
+
+#### org.ojalgo.scalar
+
+- Two threads that used `Array2D` and `Array1D` for the first time at the same time could deadlock in class initialisation (#722). Initialising `Array2D` initialises `ArrayH256`, and so `Quaternion`, but `Quaternion.INFINITY` was made with `vector()`, an `R064Store`, which needs `Array2D`. `Quaternion.INFINITY` is now made from the components of `Quaternion.IJK` directly, and has the same value.
+
 ## [58.1.1] – 2026-12-14
 
 ### Fixed
