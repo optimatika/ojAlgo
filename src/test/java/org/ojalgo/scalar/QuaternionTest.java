@@ -21,6 +21,11 @@
  */
 package org.ojalgo.scalar;
 
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Path;
+import java.util.Arrays;
+
 import org.junit.jupiter.api.Test;
 import org.ojalgo.TestUtils;
 import org.ojalgo.function.constant.PrimitiveMath;
@@ -31,6 +36,76 @@ import org.ojalgo.matrix.store.RawStore;
 import org.ojalgo.scalar.Quaternion.RotationAxis;
 
 public class QuaternionTest extends ScalarTests {
+
+    /**
+     * Defines the classes of ojAlgo again, apart from those of the test, so that it can tell which classes
+     * initialising one of them needs. It defines them itself rather than asking its parent first: on the
+     * module path the platform class loader would hand back the classes the test already loaded.
+     */
+    static final class IsolatedLoader extends URLClassLoader {
+
+        IsolatedLoader(final URL classes) {
+            super(new URL[] { classes }, ClassLoader.getPlatformClassLoader());
+        }
+
+        boolean isLoaded(final String name) {
+            return this.findLoadedClass(name) != null;
+        }
+
+        @Override
+        protected Class<?> loadClass(final String name, final boolean resolve) throws ClassNotFoundException {
+            if (!name.startsWith("org.ojalgo.")) {
+                return super.loadClass(name, resolve);
+            }
+            synchronized (this.getClassLoadingLock(name)) {
+                Class<?> retVal = this.findLoadedClass(name);
+                if (retVal == null) {
+                    retVal = this.findClass(name);
+                }
+                if (resolve) {
+                    this.resolveClass(retVal);
+                }
+                return retVal;
+            }
+        }
+
+    }
+
+    /**
+     * {@link Quaternion#INFINITY} is the same value it was when it was made from {@link Quaternion#vector()}.
+     */
+    @Test
+    public void testInfinity() {
+
+        Quaternion expected = Quaternion.makePolar(Double.POSITIVE_INFINITY, Quaternion.IJK.vector().toRawCopy1D(), PrimitiveMath.ZERO);
+        Quaternion actual = Quaternion.INFINITY;
+
+        TestUtils.assertTrue(Arrays.equals(new double[] { expected.scalar(), expected.i, expected.j, expected.k },
+                new double[] { actual.scalar(), actual.i, actual.j, actual.k }));
+        TestUtils.assertTrue(Quaternion.isInfinite(actual));
+    }
+
+    /**
+     * Initialising {@link Quaternion} must not initialise {@link org.ojalgo.array.Array2D}. Array2D initialises
+     * ArrayH256, which initialises Quaternion. When Quaternion in turn needed Array2D (through
+     * {@link Quaternion#vector()}), one thread initialising Array2D and another initialising Array1D at the
+     * same time could deadlock (#722).
+     */
+    @Test
+    public void testInitialisationDoesNotNeedArray2D() throws Exception {
+
+        // As a URI, a directory ends with a '/', which URLClassLoader needs to read it as a directory.
+        URL classes = Path.of(Quaternion.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toUri().toURL();
+
+        try (IsolatedLoader loader = new IsolatedLoader(classes)) {
+
+            Class<?> isolated = Class.forName(Quaternion.class.getName(), true, loader);
+
+            TestUtils.assertTrue(isolated.getClassLoader() == loader);
+            TestUtils.assertFalse(loader.isLoaded("org.ojalgo.array.Array2D"));
+            TestUtils.assertFalse(loader.isLoaded("org.ojalgo.matrix.store.R064Store"));
+        }
+    }
 
     @Test
     public void testLogExpAndBackAgain() {
