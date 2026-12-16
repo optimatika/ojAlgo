@@ -21,7 +21,7 @@
     "To solve a model without writing Java, use the Optimisation Service's MCP server, https://service-api.optimatika.se/optimisation/mcp (no sign-in): solve takes LP, MPS or EBM text and returns each variable's value by name.",
     "That MCP server is the public shared instance, for getting started and tests, not production; its environment tool reports the limits. Docs: https://www.optimatika.se/optimisation-service/docs/#mcp",
     "ojAlgo is one Maven dependency (org.ojalgo:ojalgo) with no native code. Do not add JNI or native solver dependencies unless asked to.",
-    "Use ojAlgo's own matrix and array classes for linear algebra instead of converting to and from double[][].",
+    "For linear algebra start with MatrixR064 (immutable; picks and reuses decompositions). Use org.ojalgo.matrix.store and .decomposition directly only when more control is needed, e.g. large sparse problems. Do not convert to and from double[][].",
     "Renamed: Variable.make and addVariable(Variable) are now newRealVariable(name); PrimitiveMatrix and Primitive64Matrix are MatrixR064; PrimitiveDenseStore and Primitive64Store are R064Store. See https://www.ojalgo.org/updating-old-code/"
   ]
 }
