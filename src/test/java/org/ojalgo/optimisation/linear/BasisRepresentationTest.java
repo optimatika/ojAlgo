@@ -49,6 +49,34 @@ class BasisRepresentationTest {
         }
     }
 
+    /**
+     * An update with a huge multiplier, left by a small pivot, is replaced by a refactorisation. The new
+     * basis, columns 2 and 1, is well-conditioned in both cases.
+     */
+    @Test
+    void testRefactoriseWhenMultiplierIsLarge() {
+
+        for (double small : new double[] { 1E-3, 1E-7 }) {
+
+            R064CSC.Builder builder = R064CSC.newBuilder();
+            builder.set(0, 0, 1.0);
+            builder.set(0, 1, 1.0);
+            builder.set(1, 1, small);
+            builder.set(0, 2, 1.0);
+            builder.set(1, 2, 1.0);
+            R064CSC matrix = builder.build();
+
+            SparseDecomposition decomposition = new SparseDecomposition(2);
+            decomposition.reset(matrix, new int[] { 0, 1 });
+
+            boolean refactorised = decomposition.update(matrix, new int[] { 2, 1 }, 0, 2);
+
+            Assertions.assertEquals(small < 1E-6, refactorised);
+            Assertions.assertEquals(refactorised ? 0 : 1, decomposition.countUpdates());
+            Assertions.assertFalse(decomposition.isSingular());
+        }
+    }
+
     @Test
     void testSmallBasisUpdateAndFtranBtran() {
 

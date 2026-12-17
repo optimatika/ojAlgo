@@ -157,10 +157,9 @@ public class MIPLIBTheEasySet extends OptimisationIntegerTests implements ModelF
      * <ul>
      * <li>2026-07-17: 601s
      * <li>2026-08-21: 10min
+     * <li>2026-12-16: 0.9s
      * </ul>
      */
-    @Tag("unstable")
-    @Tag("slow")
     @Test
     public void testBeavma() {
         MIPLIBTheEasySet.doTest("beavma.mps", "383285", null);
@@ -553,10 +552,9 @@ public class MIPLIBTheEasySet extends OptimisationIntegerTests implements ModelF
      * <ul>
      * <li>2026-07-17: 602s
      * <li>2026-08-21: 10min
+     * <li>2026-12-16: 0.09s
      * </ul>
      */
-    @Tag("unstable")
-    @Tag("slow")
     @Test
     public void testFixnet3() {
         MIPLIBTheEasySet.doTest("fixnet3.mps", "51973", null);
@@ -573,10 +571,9 @@ public class MIPLIBTheEasySet extends OptimisationIntegerTests implements ModelF
      * <ul>
      * <li>2026-07-17: 602s
      * <li>2026-08-21: 10min
+     * <li>2026-12-16: 0.2s
      * </ul>
      */
-    @Tag("unstable")
-    @Tag("slow")
     @Test
     public void testFixnet4() {
         MIPLIBTheEasySet.doTest("fixnet4.mps", "8936", null);
@@ -593,10 +590,9 @@ public class MIPLIBTheEasySet extends OptimisationIntegerTests implements ModelF
      * <ul>
      * <li>2026-07-17: 601s
      * <li>2026-08-21: 10min
+     * <li>2026-12-16: 0.3s
      * </ul>
      */
-    @Tag("unstable")
-    @Tag("slow")
     @Test
     public void testFixnet6() {
         MIPLIBTheEasySet.doTest("fixnet6.mps", "3983", null);

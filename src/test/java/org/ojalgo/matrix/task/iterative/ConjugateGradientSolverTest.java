@@ -229,8 +229,8 @@ public class ConjugateGradientSolverTest extends TaskIterativeTests {
     }
 
     /**
-     * Same system as {@link #testPoisson1DLength12()} but with an {@link R064CSC} body. The equations must
-     * be sparse – a dense row per equation does not scale to large sparse systems.
+     * Same system as {@link #testPoisson1DLength12()} but with an {@link R064CSC} body. The equations must be
+     * sparse – a dense row per equation does not scale to large sparse systems.
      */
     @Test
     public void testPoisson1DLength12CSC() {

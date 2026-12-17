@@ -486,7 +486,8 @@ public abstract class ModelStrategy implements IntegerStrategy {
                 gcd = gcd.gcd(weight.setScale(scale, RoundingMode.UNNECESSARY).unscaledValue());
             }
         }
-        if ((gcd.equals(BigInteger.ONE) && scale > 0) || !model.constraints().allMatch(constraint -> ModelStrategy.isLimitingIntegrally(model, constraint, improving, origin))) {
+        if ((gcd.equals(BigInteger.ONE) && scale > 0)
+                || !model.constraints().allMatch(constraint -> ModelStrategy.isLimitingIntegrally(model, constraint, improving, origin))) {
             return null;
         }
 

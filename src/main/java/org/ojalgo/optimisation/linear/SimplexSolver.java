@@ -418,7 +418,9 @@ abstract class SimplexSolver extends LinearSolver {
     private static final int RECENT_STATES = 32;
     /**
      * The dual iterations repair a singular basis, see {@link SimplexStore#repairBasis()}, at most this many
-     * times, and then end with state FAILED.
+     * times, and then end with state FAILED. The same limit applies to how many times they are resumed
+     * because the optimal basis is singular, see {@link #isRecomputedInfeasible()}, or because the basis
+     * became singular in the primal iterations, see {@link #isPrimalStoppedBySingularBasis()}.
      */
     private static final int REPAIRED_BASES = 3;
     /**
@@ -662,6 +664,14 @@ abstract class SimplexSolver extends LinearSolver {
      */
     private int myNbRepeatedStates = 0;
     private long myNbStates = 0L;
+    /**
+     * The number of times, this solve, that {@link #isRecomputedInfeasible()} found the basis singular.
+     */
+    private int myNbSingular = 0;
+    /**
+     * See {@link #isPrimalStoppedBySingularBasis()}.
+     */
+    private boolean myPrimalStoppedBySingularBasis = false;
     /**
      * Set by {@link #testPrimalExitRatio}: the step is unbounded only because {@link #PIVOT} or
      * {@link #PIVOT_GROWTH} rejected rows that bound it, rows that are accepted when the test is not strict.
@@ -2274,7 +2284,8 @@ abstract class SimplexSolver extends LinearSolver {
     /**
      * If the iterations cycle, see {@link #isCycling()}, the state is set to FAILED. Before the state is set
      * to UNBOUNDED the basis is refactorised, if it has been updated since it was last factorised, and the
-     * iteration redone.
+     * iteration redone. The iterations stop if the basis is singular. The caller should check that, see
+     * {@link #isPrimalStoppedBySingularBasis()}.
      */
     final void doPrimalIterations(final IterDescr iteration, final boolean resetEdgeWeights) {
 
@@ -2295,7 +2306,13 @@ abstract class SimplexSolver extends LinearSolver {
 
             if (mySimplex.isBasisSingular()) {
 
-                state = State.FAILED;
+                if (myNbSingular++ < REPAIRED_BASES) {
+                    state = State.APPROXIMATE;
+                    myPrimalStoppedBySingularBasis = true;
+                } else {
+                    state = State.FAILED;
+                }
+                done = true;
 
             } else if (this.getPrimalEnterCandidate(iteration)) {
 
@@ -2465,9 +2482,29 @@ abstract class SimplexSolver extends LinearSolver {
     }
 
     /**
+     * Did the primal iterations stop because the basis is singular? They can't continue when it has been
+     * repaired, since that can move basic variables outside their bounds. The dual iterations can, and they
+     * do the repair. The state is APPROXIMATE – unless this has already happened {@link #REPAIRED_BASES}
+     * times in this solve, then it's FAILED and this returns false.
+     *
+     * @return true, once, if the iterations must continue, with the dual iterations
+     */
+    final boolean isPrimalStoppedBySingularBasis() {
+        boolean retVal = myPrimalStoppedBySingularBasis;
+        myPrimalStoppedBySingularBasis = false;
+        return retVal;
+    }
+
+    /**
      * When the state is OPTIMAL and {@link #myIncrementallyUpdated}: the values of the basic variables are
      * recomputed, if the store can, see {@link SimplexStore#recomputeBasicSolution()}. Are they outside their
      * bounds, see {@link #verifyPrimalFeasibility()}? If so the state is set to APPROXIMATE.
+     * <p>
+     * Recomputing may refactorise the basis, and reveal that it is singular. The values, and the reduced
+     * costs, are then meaningless, whatever they are, and the state is set to APPROXIMATE for the dual
+     * iterations to repair the basis – at most {@link #REPAIRED_BASES} times per solve, then to FAILED.
+     *
+     * @return true if the iterations must continue, with the dual iterations
      */
     final boolean isRecomputedInfeasible() {
 
@@ -2477,6 +2514,11 @@ abstract class SimplexSolver extends LinearSolver {
 
         mySimplex.recomputeBasicSolution();
         myIncrementallyUpdated = false;
+
+        if (mySimplex.isBasisSingular()) {
+            state = myNbSingular++ < REPAIRED_BASES ? State.APPROXIMATE : State.FAILED;
+            return !state.isFailure();
+        }
 
         if (this.verifyPrimalFeasibility()) {
             return false;
@@ -2495,7 +2537,8 @@ abstract class SimplexSolver extends LinearSolver {
 
     /**
      * Dual iterations, and when they end primal feasible, primal iterations unless the basis is already dual
-     * feasible, at most {@link #PRIMAL_ROUNDS} times. Repeated while {@link #isRecomputedInfeasible()}.
+     * feasible, at most {@link #PRIMAL_ROUNDS} times. Repeated while
+     * {@link #isPrimalStoppedBySingularBasis()} or {@link #isRecomputedInfeasible()}.
      */
     final void iterateToOptimal(final IterDescr iteration, final boolean resetEdgeWeights) {
 
@@ -2517,7 +2560,7 @@ abstract class SimplexSolver extends LinearSolver {
                 }
             }
 
-        } while (this.isRecomputedInfeasible());
+        } while (this.isPrimalStoppedBySingularBasis() || this.isRecomputedInfeasible());
     }
 
     /**
@@ -2574,6 +2617,8 @@ abstract class SimplexSolver extends LinearSolver {
         state = State.UNEXPLORED;
         myFarkasRow = -1;
         myIncrementallyUpdated = false;
+        myNbSingular = 0;
+        myPrimalStoppedBySingularBasis = false;
 
         this.invalidateCache();
 
@@ -2608,7 +2653,8 @@ abstract class SimplexSolver extends LinearSolver {
      * (about) zero or one that points to its other bound, is moved there. One with a reduced cost that wants
      * it further out has its provisional bound reversed, see {@link #reverseProvisionalBound(int)}, and then
      * primal iterations continue – they may find the problem unbounded. When no variable needs that, all
-     * provisional bounds are removed, and if any variable moved, the iterations continue.
+     * provisional bounds are removed, and if any variable moved, or the basis turned out to be singular, the
+     * iterations continue.
      * <p>
      * When the iterations ended infeasible, with a certificate that involves a variable at its provisional
      * bound, or unbounded, with some variable at its provisional bound, the provisional bounds are abandoned,
@@ -2651,10 +2697,13 @@ abstract class SimplexSolver extends LinearSolver {
             if (reversed) {
                 state = State.FEASIBLE;
                 this.doPrimalIterations(iteration, true);
+                if (this.isPrimalStoppedBySingularBasis()) {
+                    this.iterateToOptimal(iteration, true);
+                }
                 continue;
             }
 
-            if (this.removeProvisionalBounds() || !this.verifyPrimalFeasibility()) {
+            if (this.removeProvisionalBounds() || mySimplex.isBasisSingular() || !this.verifyPrimalFeasibility()) {
                 state = State.APPROXIMATE;
                 this.iterateToOptimal(iteration, true);
             }

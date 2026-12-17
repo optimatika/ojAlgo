@@ -568,6 +568,29 @@ public class SparseLUTest extends MatrixDecompositionTests {
     }
 
     /**
+     * The first 2 columns are the rows (1, 1) and (0, small). Replacing column 0 eliminates the other element
+     * of the first row with the small pivot, so the multiplier is 1 / small.
+     */
+    @Test
+    public void testMaxMultiplierMagnitude() {
+
+        for (double small : new double[] { 1E-3, 1E-7 }) {
+
+            R064CSC matrix = R064CSC.of(R064Store.FACTORY.rows(new double[][] { { 1.0, 1.0, 1.0 }, { 0.0, small, 1.0 } }));
+
+            SparseLU decomp = new SparseLU();
+            decomp.factor(matrix, new int[] { 0, 1 });
+            TestUtils.assertEquals(0.0, decomp.getMaxMultiplierMagnitude());
+
+            TestUtils.assertTrue(decomp.updateColumn(0, matrix, 2));
+            TestUtils.assertEquals(1.0 / small, decomp.getMaxMultiplierMagnitude(), 1E-6 / small);
+
+            decomp.factor(matrix, new int[] { 2, 1 });
+            TestUtils.assertEquals(0.0, decomp.getMaxMultiplierMagnitude());
+        }
+    }
+
+    /**
      * A non-finite pivot (from non-finite input) counts as zero, so the factorisation does not look well
      * conditioned.
      */

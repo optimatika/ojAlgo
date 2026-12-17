@@ -10,8 +10,9 @@ import org.ojalgo.matrix.transformation.InvertibleFactor;
  * The basis factorisation of the revised simplex: a {@link SparseLU} (factorised with
  * {@link SparseLU#factor(R064CSC, int[])}) with Forrest-Tomlin updates. This class refactorises instead of
  * updating when the updates have added too many nonzeros, after too many updates, or when a pivot is too
- * small, and it decides when the basis is to be considered singular. The store may force further
- * refactorisations for reasons of its own (see {@link RevisedStore#pivot(SimplexSolver.IterDescr)}).
+ * small or a multiplier too large, and it decides when the basis is to be considered singular. The store may
+ * force further refactorisations for reasons of its own (see
+ * {@link RevisedStore#pivot(SimplexSolver.IterDescr)}).
  * <p>
  * The sparse solves ({@link #ftranColumn(R064CSC, int, DensityTrackingArray)} and
  * {@link #btranUnit(int, DensityTrackingArray)}) retain partial results that the following
@@ -28,6 +29,13 @@ final class SparseDecomposition implements BasisRepresentation {
      * Maximum number of updates between refactorisations.
      */
     private static final int MAX_UPDATES = 100;
+    /**
+     * Refactorise when an update needs a multiplier larger than this. An update that follows a very small
+     * pivot can have huge multipliers. They remain in the factors, also when later updates have made the
+     * basis well-conditioned again, and magnify the rounding errors of everything that is solved with them.
+     * That can turn an element that should be 0 into a pivot, which makes the basis singular.
+     */
+    private static final double MULTIPLIER_LIMIT = 1E6;
     /**
      * A pivot (from the factorisation or an update) smaller than this means the basis is (numerically)
      * singular.
@@ -127,7 +135,7 @@ final class SparseDecomposition implements BasisRepresentation {
 
     /**
      * Forrest-Tomlin update, or a refactorisation when: the basis is singular, the update limits are reached,
-     * or the new pivot is too small.
+     * the new pivot is too small, or a multiplier of the update is too large.
      */
     @Override
     public boolean update(final R064CSC matrix, final int[] included, final int exitIndex, final int enterColumn) {
@@ -137,7 +145,8 @@ final class SparseDecomposition implements BasisRepresentation {
             return true;
         }
 
-        if (!myLU.updateColumn(exitIndex, matrix, enterColumn) || myLU.getMinPivotMagnitude() < PIVOT_TOLERANCE) {
+        if (!myLU.updateColumn(exitIndex, matrix, enterColumn) || myLU.getMinPivotMagnitude() < PIVOT_TOLERANCE
+                || myLU.getMaxMultiplierMagnitude() > MULTIPLIER_LIMIT) {
             this.reset(matrix, included);
             return true;
         }

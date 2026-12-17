@@ -1493,6 +1493,10 @@ public final class SparseLU extends AbstractDecomposition<Double, R064Store> imp
          */
         double ftranDensity = ZERO;
         /**
+         * The largest multiplier magnitude of the updates (the R-etas) since the last factorisation.
+         */
+        double maxMultiplier = ZERO;
+        /**
          * The pivot magnitude range since the last factorisation, including the pivots from updates. A
          * non-finite pivot (from non-finite input) counts as zero.
          */
@@ -1507,6 +1511,7 @@ public final class SparseLU extends AbstractDecomposition<Double, R064Store> imp
         void factorised(final int nonzeros, final double largestPivot, final double smallestPivot) {
             factorNonzeros = nonzeros;
             updateNonzeros = 0;
+            maxMultiplier = ZERO;
             maxPivot = largestPivot;
             minPivot = smallestPivot;
         }
@@ -1519,8 +1524,9 @@ public final class SparseLU extends AbstractDecomposition<Double, R064Store> imp
             ftranDensity = 0.95 * ftranDensity + 0.05 * density;
         }
 
-        void updated(final int nonzeros, final double pivot) {
+        void updated(final int nonzeros, final double pivot, final double multiplier) {
             updateNonzeros += nonzeros;
+            maxMultiplier = Math.max(maxMultiplier, multiplier);
             maxPivot = Math.max(maxPivot, pivot);
             minPivot = Math.min(minPivot, pivot);
         }
@@ -2305,6 +2311,15 @@ public final class SparseLU extends AbstractDecomposition<Double, R064Store> imp
     }
 
     /**
+     * Largest multiplier magnitude of the updates since the last factorisation, 0 if there are none. A
+     * factorisation limits its multipliers by the choice of pivots, an update can't. The larger they are, the
+     * more they magnify rounding errors.
+     */
+    public double getMaxMultiplierMagnitude() {
+        return myStatistics.maxMultiplier;
+    }
+
+    /**
      * Largest pivot magnitude since the last factorisation, including the pivots from updates.
      *
      * @deprecated v58 No longer used internally, and will be removed.
@@ -2680,6 +2695,7 @@ public final class SparseLU extends AbstractDecomposition<Double, R064Store> imp
         int uEntries = myU.append(newSlot, myWork.spike, myDropTolerance, mySequence);
 
         int rEntries = myR.size;
+        double multiplier = ZERO;
         for (int k = 0; k < nbUnitRow; k++) {
             int i = unitRowIndices[k];
             double value = myWork.unitRow.values[i];
@@ -2687,12 +2703,13 @@ public final class SparseLU extends AbstractDecomposition<Double, R064Store> imp
                 double r = -oldPivot * value;
                 if (Math.abs(r) > myDropTolerance) {
                     myR.add(i, r);
+                    multiplier = Math.max(multiplier, Math.abs(r));
                 }
             }
         }
         myR.close(pivotRow);
 
-        myStatistics.updated(uEntries + myR.size - rEntries, magnitude);
+        myStatistics.updated(uEntries + myR.size - rEntries, magnitude, multiplier);
 
         return this.computed(true);
     }

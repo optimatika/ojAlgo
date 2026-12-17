@@ -49,7 +49,7 @@ final class PrimalSimplexSolver extends SimplexSolver {
 
         this.doPrimalIterations(iteration, true);
 
-        if (state.isOptimal() && !this.isPrimalFeasible()) {
+        if (this.isPrimalStoppedBySingularBasis() || state.isOptimal() && !this.isPrimalFeasible()) {
             state = Optimisation.State.FAILED;
         }
 

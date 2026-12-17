@@ -25,6 +25,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -41,47 +42,187 @@ import org.ojalgo.structure.Structure1D.IntIndex;
 /**
  * Generates single-node flow cover cuts for models with variable upper bound (VUB) structure.
  * <p>
- * Detects constraints of the form {@code x - M*y <= 0} where y is binary, finds the associated
- * flow-conservation equality containing x, and generates tightened inequalities that replace the big-M
- * capacity with the local demand.
+ * Detects constraints of the form {@code x - M*y <= 0} where y is binary, and the flow-conservation
+ * equalities, with a demand, that the x are part of. The arcs into such a node bring the demand and whatever
+ * leaves the node again, and nothing more. That gives inequalities that replace the big-M capacity with the
+ * demand – for one arc at a time, and for several arcs into the same node jointly.
+ * <p>
+ * An arc between two nodes is in the equalities of both. It's an inflow with a demand to cover in one of
+ * them, at most, unless the arc goes from a node with a supply to a node with a demand. (A supply is a demand
+ * with the direction of the arcs reversed.)
  */
 final class FlowCoverSeparator extends NodeSolver.Separator {
 
-    static final class FlowArc {
-
-        final BigDecimal coefficient;
-        final IntIndex variable;
-
-        FlowArc(final IntIndex index, final BigDecimal value) {
-            variable = index;
-            coefficient = value;
-        }
-    }
-
     /**
-     * A detected VUB constraint: x <= M * y, with an associated flow-conservation equality.
+     * A node with a demand: sum(inflows) - sum(outflows) = demand, where the demand is positive and all flows
+     * are non-negative.
      */
-    static final class VUBNode {
+    static final class DemandNode {
 
-        final BigDecimal bigM;
+        /**
+         * The inflow arcs with a VUB constraint where the big-M is larger than the demand
+         */
+        final List<VUBArc> arcs;
         final BigDecimal demand;
+        /**
+         * The same arcs grouped by their binary variable – each flow variable in one group only, also if it
+         * has VUB constraints with several binary variables.
+         */
+        final List<VUBGroup> groups;
         final List<FlowArc> inflows;
         final List<FlowArc> outflows;
-        final IntIndex xIndex;
-        final IntIndex yIndex;
 
-        VUBNode(final IntIndex xIndex, final IntIndex yIndex, final BigDecimal bigM, final BigDecimal demand, final List<FlowArc> inflows,
-                final List<FlowArc> outflows) {
-            this.xIndex = xIndex;
-            this.yIndex = yIndex;
-            this.bigM = bigM;
+        DemandNode(final BigDecimal demand, final List<FlowArc> inflows, final List<FlowArc> outflows, final List<VUBArc> arcs) {
+
+            super();
+
             this.demand = demand;
             this.inflows = inflows;
             this.outflows = outflows;
+            this.arcs = arcs;
+
+            Map<Integer, VUBGroup> groupsByBinary = new LinkedHashMap<>();
+            Set<Integer> grouped = new HashSet<>();
+            for (VUBArc arc : arcs) {
+                if (grouped.add(arc.x)) {
+                    groupsByBinary.computeIfAbsent(arc.y, VUBGroup::new).flows.add(arc.x);
+                }
+            }
+            groups = new ArrayList<>(groupsByBinary.values());
         }
+
     }
 
-    private List<VUBNode> myNodes = null;
+    static final class FlowArc {
+
+        /**
+         * The absolute value of the coefficient in the flow-conservation equality
+         */
+        final BigDecimal coefficient;
+        final int index;
+
+        FlowArc(final int index, final BigDecimal coefficient) {
+            super();
+            this.index = index;
+            this.coefficient = coefficient;
+        }
+
+    }
+
+    /**
+     * A detected VUB constraint: x <= M * y
+     */
+    static final class VUBArc {
+
+        final int x;
+        final int y;
+
+        VUBArc(final int x, final int y) {
+            super();
+            this.x = x;
+            this.y = y;
+        }
+
+    }
+
+    /**
+     * The flows into a node that depend on the same binary variable
+     */
+    static final class VUBGroup {
+
+        final List<Integer> flows = new ArrayList<>();
+        final int y;
+
+        VUBGroup(final int y) {
+            super();
+            this.y = y;
+        }
+
+    }
+
+    /**
+     * If the constraint is a VUB, {@code x - M*y <= 0}, then register its big-M – the smallest one if there
+     * are several constraints with the same variables.
+     */
+    private static void detectVUB(final ExpressionsBasedModel model, final Expression constraint, final Map<Integer, Map<Integer, BigDecimal>> bigMs) {
+
+        IntIndex x = null;
+        IntIndex y = null;
+
+        for (IntIndex key : constraint.getLinearKeySet()) {
+            if (model.getVariable(key.index).isBinary()) {
+                y = key;
+            } else {
+                x = key;
+            }
+        }
+
+        if (x == null || y == null) {
+            return;
+        }
+
+        BigDecimal upperLimit = constraint.getUpperLimit();
+        if (upperLimit != null && upperLimit.signum() != 0) {
+            return;
+        }
+
+        BigDecimal bigM = constraint.get(y).negate();
+        if (constraint.get(x).compareTo(BigDecimal.ONE) != 0 || bigM.signum() <= 0) {
+            return;
+        }
+
+        bigMs.computeIfAbsent(x.index, k -> new HashMap<>()).merge(y.index, bigM, BigDecimal::min);
+    }
+
+    /**
+     * @return null if the equality is not a flow-conservation constraint with a demand, or if no VUB can be
+     *         tightened using it
+     */
+    private static DemandNode newDemandNode(final ExpressionsBasedModel model, final Expression equality, final Map<Integer, Map<Integer, BigDecimal>> bigMs) {
+
+        BigDecimal limit = equality.getLowerLimit();
+        int inflowSign = limit.signum();
+        if (inflowSign == 0) {
+            return null;
+        }
+        BigDecimal demand = limit.abs();
+
+        List<FlowArc> inflows = new ArrayList<>();
+        List<FlowArc> outflows = new ArrayList<>();
+        List<VUBArc> arcs = new ArrayList<>();
+
+        for (Entry<IntIndex, BigDecimal> entry : equality.getLinearEntrySet()) {
+
+            int index = entry.getKey().index;
+            BigDecimal coefficient = entry.getValue();
+
+            Variable variable = model.getVariable(index);
+            if (variable.isInteger() || variable.getLowerLimit() == null || variable.getLowerLimit().signum() < 0) {
+                return null;
+            }
+
+            FlowArc flow = new FlowArc(index, coefficient.abs());
+
+            if (coefficient.signum() != inflowSign) {
+                outflows.add(flow);
+                continue;
+            }
+
+            inflows.add(flow);
+
+            if (flow.coefficient.compareTo(BigDecimal.ONE) == 0 && bigMs.containsKey(index)) {
+                for (Entry<Integer, BigDecimal> bigM : bigMs.get(index).entrySet()) {
+                    if (bigM.getValue().compareTo(demand) > 0) {
+                        arcs.add(new VUBArc(index, bigM.getKey()));
+                    }
+                }
+            }
+        }
+
+        return arcs.isEmpty() ? null : new DemandNode(demand, inflows, outflows, arcs);
+    }
+
+    private List<DemandNode> myNodes = null;
     /**
      * The model {@link #myNodes} was detected for
      */
@@ -98,179 +239,145 @@ final class FlowCoverSeparator extends NodeSolver.Separator {
 
         if (myNodes != null && myStructureModel == model) {
             return;
-        } else {
-            myNodes = new ArrayList<>();
-            myStructureModel = model;
         }
 
-        List<Variable> variables = model.getVariables();
+        myNodes = new ArrayList<>();
+        myStructureModel = model;
 
-        Map<IntIndex, List<Expression>> equalitiesByVar = new HashMap<>();
-        List<Expression> candidates = new ArrayList<>();
+        List<Expression> equalities = new ArrayList<>();
+        Map<Integer, Map<Integer, BigDecimal>> bigMs = new HashMap<>();
 
         for (Expression expr : model.getExpressions()) {
             if (!expr.isConstraint() || expr.isAnyQuadraticFactorNonZero()) {
                 continue;
             }
-
             if (expr.isEqualityConstraint()) {
-                for (IntIndex key : expr.getLinearKeySet()) {
-                    equalitiesByVar.computeIfAbsent(key, k -> new ArrayList<>()).add(expr);
-                }
+                equalities.add(expr);
             } else if (expr.isUpperConstraint() && expr.getLinearKeySet().size() == 2) {
-                candidates.add(expr);
+                FlowCoverSeparator.detectVUB(model, expr, bigMs);
             }
         }
 
-        Set<IntIndex> vubXIndices = new HashSet<>();
-        List<IntIndex[]> vubPairs = new ArrayList<>();
-        Map<IntIndex, BigDecimal> vubBigMs = new HashMap<>();
-
-        for (Expression candidate : candidates) {
-
-            IntIndex xIdx = null;
-            IntIndex yIdx = null;
-            BigDecimal xCoeff = null;
-            BigDecimal yCoeff = null;
-
-            for (Entry<IntIndex, BigDecimal> entry : candidate.getLinearEntrySet()) {
-                IntIndex idx = entry.getKey();
-                BigDecimal coeff = entry.getValue();
-                Variable var = variables.get(idx.index);
-
-                if (var.isBinary()) {
-                    yIdx = idx;
-                    yCoeff = coeff;
-                } else {
-                    xIdx = idx;
-                    xCoeff = coeff;
-                }
-            }
-
-            if (xIdx == null || yIdx == null) {
-                continue;
-            }
-
-            BigDecimal upperLimit = candidate.getUpperLimit();
-            if (upperLimit == null) {
-                upperLimit = BigDecimal.ZERO;
-            }
-
-            if (xCoeff.compareTo(BigDecimal.ONE) != 0 || yCoeff.signum() >= 0 || upperLimit.signum() != 0) {
-                continue;
-            }
-
-            BigDecimal bigM = yCoeff.negate();
-            if (bigM.signum() <= 0) {
-                continue;
-            }
-
-            vubXIndices.add(xIdx);
-            vubPairs.add(new IntIndex[] { xIdx, yIdx });
-            vubBigMs.put(xIdx, bigM);
+        if (bigMs.isEmpty()) {
+            return;
         }
 
-        for (IntIndex[] pair : vubPairs) {
-            IntIndex xIdx = pair[0];
-            IntIndex yIdx = pair[1];
-            BigDecimal bigM = vubBigMs.get(xIdx);
-
-            if (bigM == null || bigM.signum() <= 0) {
-                continue;
+        for (Expression equality : equalities) {
+            DemandNode node = FlowCoverSeparator.newDemandNode(model, equality, bigMs);
+            if (node != null) {
+                myNodes.add(node);
             }
-
-            List<Expression> equalities = equalitiesByVar.get(xIdx);
-            if (equalities == null || equalities.isEmpty()) {
-                continue;
-            }
-
-            Expression flowBalance = null;
-            BigDecimal xInFlow = null;
-
-            for (Expression eq : equalities) {
-                BigDecimal xInEq = eq.get(xIdx);
-                if (xInEq == null || xInEq.abs().compareTo(BigDecimal.ONE) != 0) {
-                    continue;
-                }
-
-                BigDecimal yInEq = eq.get(yIdx);
-                if (yInEq != null && yInEq.signum() != 0) {
-                    continue;
-                }
-
-                int vubXCount = 0;
-                for (IntIndex key : eq.getLinearKeySet()) {
-                    if (vubXIndices.contains(key)) {
-                        vubXCount++;
-                    }
-                }
-
-                if (vubXCount >= 1) {
-                    flowBalance = eq;
-                    xInFlow = xInEq;
-                    break;
-                }
-            }
-
-            if (flowBalance == null) {
-                continue;
-            }
-
-            BigDecimal lowerLimit = flowBalance.getLowerLimit();
-            BigDecimal fbUpperLimit = flowBalance.getUpperLimit();
-            if (lowerLimit == null || fbUpperLimit == null) {
-                continue;
-            }
-
-            BigDecimal adjustedDemand = xInFlow.signum() > 0 ? lowerLimit : lowerLimit.negate();
-            if (adjustedDemand.signum() <= 0) {
-                continue;
-            }
-
-            List<FlowArc> inflows = new ArrayList<>();
-            List<FlowArc> outflows = new ArrayList<>();
-            boolean validFlowArcs = true;
-
-            for (Entry<IntIndex, BigDecimal> entry : flowBalance.getLinearEntrySet()) {
-                IntIndex idx = entry.getKey();
-                BigDecimal coeff = entry.getValue();
-
-                if (idx.equals(xIdx)) {
-                    continue;
-                }
-
-                Variable flowVar = variables.get(idx.index);
-                if (flowVar.isInteger()) {
-                    validFlowArcs = false;
-                    break;
-                }
-                if (flowVar.getLowerLimit() == null || flowVar.getLowerLimit().signum() < 0) {
-                    validFlowArcs = false;
-                    break;
-                }
-
-                if (coeff.signum() == xInFlow.signum()) {
-                    inflows.add(new FlowArc(idx, coeff));
-                } else {
-                    outflows.add(new FlowArc(idx, coeff));
-                }
-            }
-
-            if (!validFlowArcs) {
-                continue;
-            }
-
-            if (adjustedDemand.compareTo(bigM) >= 0) {
-                continue;
-            }
-
-            myNodes.add(new VUBNode(xIdx, yIdx, bigM, adjustedDemand, inflows, outflows));
         }
     }
 
+    /**
+     * The demand can be brought by the other arcs if this one is not used: sum(other inflows) >= demand * (1
+     * - y)
+     */
+    private void tryDemandCoverage(final CutRound round, final DemandNode node, final VUBArc arc, final double violation, final double squaredNorm) {
+
+        if (violation <= 0.0 || this.isTooWeak(violation / Math.sqrt(squaredNorm))) {
+            return;
+        }
+
+        Expression cut = this.newCut(round);
+
+        for (FlowArc inflow : node.inflows) {
+            if (inflow.index != arc.x) {
+                cut.add(inflow.index, inflow.coefficient);
+            }
+        }
+        cut.add(arc.y, node.demand);
+        cut.lower(node.demand);
+
+        this.accept(round, cut);
+    }
+
+    /**
+     * The tightened VUB for several arcs into the same node: sum(x) <= demand * sum(y) + sum(outflows) – each
+     * binary variable counted once. If no arc is used there's no flow, and if any of them is they can't,
+     * together, bring more than the demand and the outflows.
+     * <p>
+     * The most violated of these cuts has every group of arcs that contributes to the violation. It is of
+     * interest only if that is more than one arc. Unless something leaves the node, or some of the arcs share
+     * a binary variable, it's the sum of the cuts for one arc at a time, and adds nothing to them.
+     */
+    private void tryJointVUB(final CutRound round, final DemandNode node, final double outflow, final double outflowSquaredNorm) {
+
+        Optimisation.Result solution = round.solution;
+        double demand = node.demand.doubleValue();
+
+        List<VUBGroup> cover = new ArrayList<>();
+        int nbFlows = 0;
+        double violation = -outflow;
+
+        for (VUBGroup group : node.groups) {
+            double excess = -demand * solution.doubleValue(group.y);
+            for (int x : group.flows) {
+                excess += solution.doubleValue(x);
+            }
+            if (excess > 0.0) {
+                cover.add(group);
+                nbFlows += group.flows.size();
+                violation += excess;
+            }
+        }
+
+        if (node.outflows.isEmpty() && nbFlows == cover.size()) {
+            return;
+        }
+
+        if (nbFlows < 2 || violation <= 0.0 || this.isTooWeak(violation / Math.sqrt(nbFlows + cover.size() * demand * demand + outflowSquaredNorm))) {
+            return;
+        }
+
+        Expression cut = this.newCut(round);
+
+        for (VUBGroup group : cover) {
+            for (int x : group.flows) {
+                cut.add(x, BigDecimal.ONE);
+            }
+            cut.add(group.y, node.demand.negate());
+        }
+        for (FlowArc arc : node.outflows) {
+            cut.add(arc.index, arc.coefficient.negate());
+        }
+        cut.upper(BigDecimal.ZERO);
+
+        this.accept(round, cut);
+    }
+
+    /**
+     * The tightened VUB: x <= demand * y + sum(outflows)
+     */
+    private void tryVUB(final CutRound round, final DemandNode node, final VUBArc arc, final double violation, final double squaredNorm) {
+
+        if (violation <= 0.0 || this.isTooWeak(violation / Math.sqrt(squaredNorm))) {
+            return;
+        }
+
+        Expression cut = this.newCut(round);
+
+        cut.add(arc.x, BigDecimal.ONE);
+        cut.add(arc.y, node.demand.negate());
+        for (FlowArc outflow : node.outflows) {
+            cut.add(outflow.index, outflow.coefficient.negate());
+        }
+        cut.upper(BigDecimal.ZERO);
+
+        this.accept(round, cut);
+    }
+
+    /**
+     * The number of VUB constraints that can be tightened, counted once for each node where that's possible
+     */
     int countVUBNodes(final ExpressionsBasedModel model) {
         this.detectStructure(model);
-        return myNodes.size();
+        int retVal = 0;
+        for (DemandNode node : myNodes) {
+            retVal += node.arcs.size();
+        }
+        return retVal;
     }
 
     /**
@@ -285,52 +392,37 @@ final class FlowCoverSeparator extends NodeSolver.Separator {
 
         this.detectStructure(round.model);
 
-        if (myNodes.isEmpty()) {
-            return 0;
-        }
+        for (DemandNode node : myNodes) {
 
-        for (VUBNode node : myNodes) {
-
-            double xVal = solution.doubleValue(node.xIndex.index);
-            double yVal = solution.doubleValue(node.yIndex.index);
             double demand = node.demand.doubleValue();
 
-            // Cut Type B (tightened VUB): x <= demand * y + sum(|outflow|)
-            double typeB_lhs = xVal - demand * yVal;
-            for (FlowArc arc : node.outflows) {
-                typeB_lhs -= arc.coefficient.abs().doubleValue() * solution.doubleValue(arc.variable.index);
-            }
-
-            if (typeB_lhs > 0) {
-                Expression cut = this.newCut(round);
-
-                cut.add(node.xIndex.index, BigDecimal.ONE);
-                cut.add(node.yIndex.index, node.demand.negate());
-                for (FlowArc arc : node.outflows) {
-                    cut.add(arc.variable.index, arc.coefficient.abs().negate());
-                }
-                cut.upper(BigDecimal.ZERO);
-
-                this.accept(round, cut);
-            }
-
-            // Cut Type A (demand coverage): sum(inflow) >= demand * (1 - y)
-            double typeA_lhs = demand * (1.0 - yVal);
+            double inflow = 0.0;
+            double inflowSquaredNorm = 0.0;
             for (FlowArc arc : node.inflows) {
-                typeA_lhs -= arc.coefficient.abs().doubleValue() * solution.doubleValue(arc.variable.index);
+                double coefficient = arc.coefficient.doubleValue();
+                inflow += coefficient * solution.doubleValue(arc.index);
+                inflowSquaredNorm += coefficient * coefficient;
             }
 
-            if (typeA_lhs > 0) {
-                Expression cut = this.newCut(round);
-
-                for (FlowArc arc : node.inflows) {
-                    cut.add(arc.variable.index, arc.coefficient.abs());
-                }
-                cut.add(node.yIndex.index, node.demand);
-                cut.lower(node.demand);
-
-                this.accept(round, cut);
+            double outflow = 0.0;
+            double outflowSquaredNorm = 0.0;
+            for (FlowArc arc : node.outflows) {
+                double coefficient = arc.coefficient.doubleValue();
+                outflow += coefficient * solution.doubleValue(arc.index);
+                outflowSquaredNorm += coefficient * coefficient;
             }
+
+            for (VUBArc arc : node.arcs) {
+
+                double x = solution.doubleValue(arc.x);
+                double y = solution.doubleValue(arc.y);
+
+                this.tryVUB(round, node, arc, x - demand * y - outflow, 1.0 + demand * demand + outflowSquaredNorm);
+
+                this.tryDemandCoverage(round, node, arc, demand * (1.0 - y) - (inflow - x), inflowSquaredNorm - 1.0 + demand * demand);
+            }
+
+            this.tryJointVUB(round, node, outflow, outflowSquaredNorm);
         }
 
         return this.endRound(round);

@@ -100,6 +100,22 @@ final class GMISeparator extends NodeSolver.Separator {
     private static final SlackRow UNSUPPORTED = new SlackRow(new int[0], ZERO, ZERO, new double[0]);
 
     /**
+     * If there are numerical problems the LP solver may give candidates with NaN or infinite elements. No cut
+     * can be derived from those: as a {@link BigDecimal} a NaN coefficient would be 0, and the cut not valid.
+     */
+    private static boolean isFinite(final Equation equation, final int nbVariables) {
+        if (!Double.isFinite(equation.getRHS())) {
+            return false;
+        }
+        for (int j = 0; j < nbVariables; j++) {
+            if (!Double.isFinite(equation.doubleValue(j))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * The non-zero (index, coefficient) pairs and the right-hand side, coefficients rounded to 10 decimals.
      */
     private static List<Long> signature(final Equation equation, final int nbVariables) {
@@ -340,6 +356,10 @@ final class GMISeparator extends NodeSolver.Separator {
         Collection<Equation> potentialCuts = solver.generateCutCandidates(integers, configuration);
 
         for (Equation equation : potentialCuts) {
+
+            if (!GMISeparator.isFinite(equation, nbProblVars + nbSlackVars)) {
+                continue;
+            }
 
             if (!myRoundSignatures.add(GMISeparator.signature(equation, nbProblVars + nbSlackVars))) {
                 this.skipAsDuplicate();

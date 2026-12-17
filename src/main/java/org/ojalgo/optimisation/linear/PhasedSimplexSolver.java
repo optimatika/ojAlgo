@@ -86,8 +86,9 @@ final class PhasedSimplexSolver extends SimplexSolver {
                 this.doPrimalIterations(iteration, true);
 
                 // Optimal, but the primal iterations may have left some basic variables outside their bounds.
-                // The basis is dual feasible, so continue as after a warm start.
-                if (state.isOptimal() && (!this.verifyPrimalFeasibility() || this.isRecomputedInfeasible())) {
+                // The basis is dual feasible, so continue as after a warm start. The same if they stopped
+                // because the basis is singular. The dual iterations repair it, and make it dual feasible.
+                if (this.isPrimalStoppedBySingularBasis() || state.isOptimal() && (!this.verifyPrimalFeasibility() || this.isRecomputedInfeasible())) {
                     state = State.APPROXIMATE;
                     this.iterateToOptimal(iteration, true);
                 }

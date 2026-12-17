@@ -681,12 +681,13 @@ abstract class SimplexStore {
      * <p>
      * There are none if an artificial variable is basic at a value other than zero, see
      * {@link #isAnyArtificialOffZero()}. One that is basic at zero is just a degenerate basic variable, and
-     * does not stop the others' rows from giving cuts.
+     * does not stop the others' rows from giving cuts. There are also none if the basis is singular, see
+     * {@link #isBasisSingular()}: cuts from its rows, finite or not, may not be valid.
      */
     final Collection<Equation> generateCutCandidates(final boolean[] integer, final NumberContext accuracy, final double fractionality,
             final boolean relaxation) {
 
-        if (myRemainingArtificials > 0 && this.isAnyArtificialOffZero()) {
+        if (this.isBasisSingular() || myRemainingArtificials > 0 && this.isAnyArtificialOffZero()) {
             return Collections.emptyList();
         }
 

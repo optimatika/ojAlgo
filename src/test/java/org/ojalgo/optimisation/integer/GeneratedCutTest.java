@@ -23,6 +23,7 @@ package org.ojalgo.optimisation.integer;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Random;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -37,6 +38,7 @@ import org.ojalgo.optimisation.OptimisationCase;
 import org.ojalgo.optimisation.Variable;
 import org.ojalgo.optimisation.integer.NodeSolver.CutRound;
 import org.ojalgo.optimisation.integer.NodeSolver.CutSignature;
+import org.ojalgo.structure.Structure1D.IntIndex;
 import org.ojalgo.type.context.NumberContext;
 
 /**
@@ -133,6 +135,94 @@ public class GeneratedCutTest extends OptimisationIntegerTests implements ModelF
         Result lpResult = Result.of(1.5, Optimisation.State.OPTIMAL, 0.5, 0.5, 0.5);
 
         return GeneratedCutTest.separate(separator, model, lpResult);
+    }
+
+    /**
+     * With the binary variables fixed, all combinations, find the feasible solution that violates the cut the
+     * most. (The LP solver only – the {@link IntegerSolver} would generate the cuts that are to be verified.)
+     */
+    private static void assertValid(final ExpressionsBasedModel original, final Variable[] binaries, final Expression cut) {
+
+        for (int combination = 0; combination < 1 << binaries.length; combination++) {
+
+            ExpressionsBasedModel model = original.copy();
+            model.relax(true);
+            for (int i = 0; i < binaries.length; i++) {
+                model.getVariable(binaries[i].getIndex()).level(combination >> i & 1);
+            }
+
+            Expression activity = model.newExpression("activity").weight(1);
+            for (IntIndex key : cut.getLinearKeySet()) {
+                activity.set(key.index, cut.get(key));
+            }
+
+            if (cut.isUpperLimitSet()) {
+                Result result = model.copy().maximise();
+                if (result.getState().isFeasible()) {
+                    TestUtils.assertTrue(cut.toString(), result.getValue() <= cut.getUpperLimit().doubleValue() + 1.0E-6);
+                }
+            }
+            if (cut.isLowerLimitSet()) {
+                Result result = model.copy().minimise();
+                if (result.getState().isFeasible()) {
+                    TestUtils.assertTrue(cut.toString(), result.getValue() >= cut.getLowerLimit().doubleValue() - 1.0E-6);
+                }
+            }
+        }
+    }
+
+    /**
+     * The number of flow cover cuts in the model with the same variables and coefficients as the expected one
+     */
+    private static long countFlowCover(final ExpressionsBasedModel model, final Expression expected) {
+        expected.tighten();
+        CutSignature signature = new CutSignature(expected);
+        return model.getExpressions().stream().filter(GeneratedCutTest::isFlowCover).filter(cut -> new CutSignature(cut).equals(signature)).count();
+    }
+
+    private static boolean isFlowCover(final Expression expression) {
+        return expression.getName().startsWith("CUT_FC_");
+    }
+
+    private static int separateFlowCover(final ExpressionsBasedModel model, final Result lpResult) {
+        return new FlowCoverSeparator().generateCuts(
+                new CutRound(model, null, lpResult, IntegerStrategy.DEFAULT.getCutConfiguration(), new HashMap<>(), new CutStatistics(Optimisation.Sense.MIN)));
+    }
+
+    /**
+     * Rounds of flow cover cuts only, for the LP relaxation of a MIPLIB model (to be minimised)
+     *
+     * @return How much of the gap between the LP bound and the optimal value the cuts closed, 0 to 1
+     */
+    private static double separateFlowCover(final String modelName, final double optimalValue) {
+
+        ExpressionsBasedModel model = ModelFileTest.makeModel("MIPLIB", modelName + ".mps", false);
+        FlowCoverSeparator separator = new FlowCoverSeparator();
+        Map<CutSignature, Expression> signatures = new HashMap<>();
+        CutStatistics statistics = new CutStatistics(Optimisation.Sense.MIN);
+
+        Result lpResult = ModelFileTest.makeModel("MIPLIB", modelName + ".mps", true).minimise();
+        double lpValue = lpResult.getValue();
+
+        long totalCuts = 0;
+        for (int round = 0; round < 10; round++) {
+            separator.generateCuts(new CutRound(model, null, lpResult, IntegerStrategy.DEFAULT.getCutConfiguration(), signatures, statistics));
+            long count = model.getExpressions().stream().filter(GeneratedCutTest::isFlowCover).count();
+            if (count == totalCuts) {
+                break;
+            }
+            totalCuts = count;
+            ExpressionsBasedModel cutLP = model.copy();
+            cutLP.relax(true);
+            lpResult = cutLP.minimise();
+        }
+
+        TestUtils.assertTrue(modelName + ": should generate cuts", totalCuts > 0);
+
+        double gapClosed = (lpResult.getValue() - lpValue) / (optimalValue - lpValue);
+        TestUtils.assertTrue(modelName + ": cuts should not exclude the optimal solution", gapClosed <= 1.0 + 1.0E-6);
+
+        return gapClosed;
     }
 
     private static int separate(final CliqueSeparator separator, final ExpressionsBasedModel model, final Result lpResult) {
@@ -261,6 +351,9 @@ public class GeneratedCutTest extends OptimisationIntegerTests implements ModelF
         TestUtils.assertEquals(cutsLPResult.getValue(), lpResult.getValue(), ACCURACY);
     }
 
+    /**
+     * The cuts must tighten the LP bound, without cutting off the optimal solution.
+     */
     @Test
     public void testFlowCoverGapClosure() {
 
@@ -268,36 +361,104 @@ public class GeneratedCutTest extends OptimisationIntegerTests implements ModelF
         double[] optimals = { 15869.75, 54537.75, 11586.0, 65887.0, 51973.0 };
 
         for (int i = 0; i < models.length; i++) {
-            String name = models[i];
-            double optimal = optimals[i];
-
-            ExpressionsBasedModel model = ModelFileTest.makeModel("MIPLIB", name + ".mps", false);
-            FlowCoverSeparator sep = new FlowCoverSeparator();
-            Map<CutSignature, Expression> signatures = new HashMap<>();
-            CutStatistics statistics = new CutStatistics(Optimisation.Sense.MIN);
-
-            ExpressionsBasedModel lpModel = ModelFileTest.makeModel("MIPLIB", name + ".mps", true);
-            Optimisation.Result lpResult = lpModel.minimise();
-            double lpValue = lpResult.getValue();
-
-            int totalCuts = 0;
-            for (int round = 0; round < 10; round++) {
-                sep.generateCuts(new CutRound(model, null, lpResult, IntegerStrategy.DEFAULT.getCutConfiguration(), signatures, statistics));
-                long count = model.getExpressions().stream().filter(e -> e.getName().startsWith("CUT_FC_")).count();
-                if (count == totalCuts) {
-                    break;
-                }
-                totalCuts = (int) count;
-                ExpressionsBasedModel cutLP = model.copy();
-                cutLP.relax(true);
-                lpResult = cutLP.minimise();
-            }
-
-            TestUtils.assertTrue(name + ": should generate cuts", totalCuts > 0);
-
-            double cutLP = lpResult.getValue();
-            TestUtils.assertTrue(name + ": cuts should tighten LP bound", cutLP > lpValue);
+            double gapClosed = GeneratedCutTest.separateFlowCover(models[i], optimals[i]);
+            TestUtils.assertTrue(models[i] + ": cuts should tighten LP bound", gapClosed > 0.0);
         }
+    }
+
+    /**
+     * Networks where most arcs are between two nodes with a demand each, and the demand is brought by several
+     * arcs. Separating only for the arcs that happened to have the right equality first closed 3% of the gap
+     * of fixnet3. Without the joint cuts 19% is closed for beavma.
+     */
+    @Test
+    public void testFlowCoverGapClosureNetworks() {
+
+        String[] models = { "fixnet3", "fixnet4", "fixnet6", "beavma" };
+        double[] optimals = { 51973.0, 8936.0, 3983.0, 383285.0 };
+
+        for (int i = 0; i < models.length; i++) {
+            double gapClosed = GeneratedCutTest.separateFlowCover(models[i], optimals[i]);
+            TestUtils.assertTrue(models[i] + ": " + gapClosed, gapClosed > 0.7);
+        }
+    }
+
+    /**
+     * 2 arcs into a node with a demand, and 1 out of it. Each arc brings half of what is needed, at an LP
+     * solution that pays for that share of the big-M only.
+     */
+    @Test
+    public void testFlowCoverJointCut() {
+
+        ExpressionsBasedModel model = new ExpressionsBasedModel();
+
+        Variable x1 = model.newVariable("x1").lower(0);
+        Variable x2 = model.newVariable("x2").lower(0);
+        Variable out = model.newVariable("out").lower(0);
+        Variable y1 = model.newVariable("y1").binary();
+        Variable y2 = model.newVariable("y2").binary();
+
+        model.newExpression("balance").level(10).set(x1, 1).set(x2, 1).set(out, -1);
+        model.newExpression("vub1").upper(0).set(x1, 1).set(y1, -100);
+        model.newExpression("vub2").upper(0).set(x2, 1).set(y2, -100);
+
+        GeneratedCutTest.separateFlowCover(model, Result.of(0.0, Optimisation.State.OPTIMAL, 6, 6, 2, 0.06, 0.06));
+
+        // x1 + x2 <= 10 * y1 + 10 * y2 + out
+        Expression expected = model.newExpression("expected").upper(0).set(x1, 1).set(x2, 1).set(out, -1).set(y1, -10).set(y2, -10);
+        TestUtils.assertEquals(1L, GeneratedCutTest.countFlowCover(model, expected));
+    }
+
+    /**
+     * With nothing out of the node the joint cut is the sum of the cuts for one arc at a time, and should not
+     * be generated.
+     */
+    @Test
+    public void testFlowCoverJointCutNoOutflow() {
+
+        ExpressionsBasedModel model = new ExpressionsBasedModel();
+
+        Variable x1 = model.newVariable("x1").lower(0);
+        Variable x2 = model.newVariable("x2").lower(0);
+        Variable y1 = model.newVariable("y1").binary();
+        Variable y2 = model.newVariable("y2").binary();
+
+        model.newExpression("balance").level(10).set(x1, 1).set(x2, 1);
+        model.newExpression("vub1").upper(0).set(x1, 1).set(y1, -100);
+        model.newExpression("vub2").upper(0).set(x2, 1).set(y2, -100);
+
+        GeneratedCutTest.separateFlowCover(model, Result.of(0.0, Optimisation.State.OPTIMAL, 5, 5, 0.05, 0.05));
+
+        Expression single1 = model.newExpression("single1").upper(0).set(x1, 1).set(y1, -10);
+        Expression single2 = model.newExpression("single2").upper(0).set(x2, 1).set(y2, -10);
+        Expression joint = model.newExpression("joint").upper(0).set(x1, 1).set(x2, 1).set(y1, -10).set(y2, -10);
+
+        TestUtils.assertEquals(1L, GeneratedCutTest.countFlowCover(model, single1));
+        TestUtils.assertEquals(1L, GeneratedCutTest.countFlowCover(model, single2));
+        TestUtils.assertEquals(0L, GeneratedCutTest.countFlowCover(model, joint));
+    }
+
+    /**
+     * When the arcs share a binary variable the joint cut is stronger than the cuts for one arc at a time,
+     * also with nothing out of the node.
+     */
+    @Test
+    public void testFlowCoverJointCutSharedBinary() {
+
+        ExpressionsBasedModel model = new ExpressionsBasedModel();
+
+        Variable x1 = model.newVariable("x1").lower(0);
+        Variable x2 = model.newVariable("x2").lower(0);
+        Variable y = model.newVariable("y").binary();
+
+        model.newExpression("balance").level(10).set(x1, 1).set(x2, 1);
+        model.newExpression("vub1").upper(0).set(x1, 1).set(y, -100);
+        model.newExpression("vub2").upper(0).set(x2, 1).set(y, -100);
+
+        GeneratedCutTest.separateFlowCover(model, Result.of(0.0, Optimisation.State.OPTIMAL, 5, 5, 0.05));
+
+        Expression joint = model.newExpression("joint").upper(0).set(x1, 1).set(x2, 1).set(y, -10);
+        TestUtils.assertEquals(1L, GeneratedCutTest.countFlowCover(model, joint));
     }
 
     @Test
@@ -306,7 +467,99 @@ public class GeneratedCutTest extends OptimisationIntegerTests implements ModelF
         ExpressionsBasedModel model = ModelFileTest.makeModel("MIPLIB", "misc05.mps", false);
         FlowCoverSeparator sep = new FlowCoverSeparator();
 
-        TestUtils.assertEquals(28, sep.countVUBNodes(model));
+        TestUtils.assertEquals(52, sep.countVUBNodes(model));
+    }
+
+    /**
+     * Every arc is in 2 flow-conservation equalities. Which one the separator finds first must not matter.
+     * The source has a supply, and that limits its outflows the same way as a demand limits the inflows.
+     */
+    @Test
+    public void testFlowCoverNetworkDetection() {
+
+        ExpressionsBasedModel model = new ExpressionsBasedModel();
+
+        Variable[] flows = new Variable[3];
+        for (int i = 0; i < flows.length; i++) {
+            flows[i] = model.newVariable("x" + i).lower(0);
+            Variable open = model.newVariable("y" + i).binary();
+            model.newExpression("vub" + i).upper(0).set(flows[i], 1).set(open, -100);
+        }
+        Variable sourceToA = flows[0];
+        Variable sourceToB = flows[1];
+        Variable fromAtoB = flows[2];
+
+        model.newExpression("source").level(-15).set(sourceToA, -1).set(sourceToB, -1);
+        model.newExpression("A").level(5).set(sourceToA, 1).set(fromAtoB, -1);
+        model.newExpression("B").level(10).set(sourceToB, 1).set(fromAtoB, 1);
+
+        // 2 out of the source, 1 into A and 2 into B
+        TestUtils.assertEquals(5, new FlowCoverSeparator().countVUBNodes(model));
+    }
+
+    /**
+     * No cut may exclude any feasible solution, whichever LP solution it is separated from. The arcs have
+     * their own binary variables, share one, or have several each – then the flow of an arc must not be
+     * counted once for each of them.
+     */
+    @Test
+    public void testFlowCoverValidity() {
+
+        // Per VUB constraint, the index of the flow and of the binary variable
+        int[][][] cases = { { { 0, 0 }, { 1, 1 }, { 2, 2 } }, { { 0, 0 }, { 1, 0 }, { 2, 1 } }, { { 0, 0 }, { 0, 1 }, { 1, 1 }, { 1, 2 }, { 2, 2 } } };
+
+        int nbFlows = 3;
+        int nbBinaries = 3;
+        Random random = new Random(58);
+
+        for (int[][] vubs : cases) {
+
+            int nbCuts = 0;
+
+            for (int trial = 0; trial < 20; trial++) {
+
+                ExpressionsBasedModel model = new ExpressionsBasedModel();
+
+                Variable[] flows = new Variable[nbFlows];
+                for (int i = 0; i < nbFlows; i++) {
+                    flows[i] = model.newVariable("x" + i).lower(0).upper(50);
+                }
+                Variable out = model.newVariable("out").lower(0).upper(30);
+                Variable[] binaries = new Variable[nbBinaries];
+                for (int i = 0; i < nbBinaries; i++) {
+                    binaries[i] = model.newVariable("y" + i).binary();
+                }
+
+                Expression balance = model.newExpression("balance").level(10).set(out, -1);
+                for (Variable flow : flows) {
+                    balance.set(flow, 1);
+                }
+                for (int[] vub : vubs) {
+                    model.newExpression("vub" + vub[0] + vub[1]).upper(0).set(flows[vub[0]], 1).set(binaries[vub[1]], -50);
+                }
+                ExpressionsBasedModel original = model.copy();
+
+                double[] solution = new double[nbFlows + 1 + nbBinaries];
+                for (int i = 0; i < nbFlows; i++) {
+                    solution[i] = 10.0 * random.nextDouble();
+                }
+                for (int i = 0; i < nbBinaries; i++) {
+                    solution[nbFlows + 1 + i] = 0.5 * random.nextDouble();
+                }
+                solution[nbFlows] = random.nextDouble();
+
+                GeneratedCutTest.separateFlowCover(model, Result.of(0.0, Optimisation.State.OPTIMAL, solution));
+
+                for (Expression cut : model.getExpressions()) {
+                    if (GeneratedCutTest.isFlowCover(cut)) {
+                        GeneratedCutTest.assertValid(original, binaries, cut);
+                        nbCuts++;
+                    }
+                }
+            }
+
+            TestUtils.assertTrue("Should generate cuts", nbCuts > 0);
+        }
     }
 
     /**

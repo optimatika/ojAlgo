@@ -85,6 +85,10 @@ public final class IntegerSolver extends GenericSolver {
     static final class NodeStatistics {
 
         private final LongAdder myAbandoned = new LongAdder();
+        /**
+         * Not a leaf category: how many nodes were branched without being solved, see {@link #branched()}.
+         */
+        private final LongAdder myBranched = new LongAdder();
         private final LongAdder myExhausted = new LongAdder();
         private final LongAdder myInfeasible = new LongAdder();
         private final LongAdder myInteger = new LongAdder();
@@ -109,6 +113,8 @@ public final class IntegerSolver extends GenericSolver {
             builder.append(myAbandoned);
             builder.append("; R=");
             builder.append(myRetried);
+            builder.append(", B=");
+            builder.append(myBranched);
             builder.append("]");
             return builder.toString();
         }
@@ -120,6 +126,19 @@ public final class IntegerSolver extends GenericSolver {
         boolean abandoned() {
             myAbandoned.increment();
             return true;
+        }
+
+        /**
+         * Node problem could not be solved, but the node was branched anyway. Not a leaf: its subtree is
+         * explored.
+         */
+        boolean branched() {
+            myBranched.increment();
+            return true;
+        }
+
+        long countBranchedNodes() {
+            return myBranched.longValue();
         }
 
         long countEvaluatedNodes() {
@@ -189,8 +208,8 @@ public final class IntegerSolver extends GenericSolver {
 
         /**
          * Node problem could not be solved – neither optimal nor infeasible, also not when solved again from
-         * scratch – or the node could not be branched. Its subtree is left unexplored, and the search
-         * continues with the other nodes.
+         * scratch – and the node was not branched without a solution either, or a solved node could not be
+         * branched. Its subtree is left unexplored, and the search continues with the other nodes.
          */
         boolean unresolved() {
             myUnresolved.increment();
@@ -218,6 +237,12 @@ public final class IntegerSolver extends GenericSolver {
     private static final long IDLE_WAIT_NANOS = 50_000L;
     private static final int STRONG_BRANCH_CANDIDATES = 16;
     private static final double STRONG_BRANCH_INFEASIBLE_PENALTY = 10.0;
+    /**
+     * Nodes that could not be solved are branched anyway, but not if there are too many: at most 100, plus 1
+     * for every 100 leaf nodes. If the LP solver fails for most node problems, branching them would end up
+     * enumerating the integer solutions.
+     */
+    private static final long UNSOLVED_BRANCH_LIMIT = 100L;
 
     public static IntegerSolver make(final ExpressionsBasedModel model) {
         return new IntegerSolver(model);
@@ -375,6 +400,51 @@ public final class IntegerSolver extends GenericSolver {
             return mySense == Optimisation.Sense.MIN ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
         }
         return mySense == Optimisation.Sense.MIN ? Math.min(bound1, bound2) : Math.max(bound1, bound2);
+    }
+
+    /**
+     * The node problem could not be solved, so there is no solution to choose what to branch on from. The
+     * node is branched anyway: on the variable with the smallest range, in the middle of it. The node
+     * problems of the branches are different, and can most likely be solved. Both branches are deferred, with
+     * the bound of this node. That way its subtree is explored, and optimality can still be proven.
+     *
+     * @return false if the node was not branched: the root, all integer variables are fixed (or unbounded),
+     *         or it has been done too many times, see {@link #UNSOLVED_BRANCH_LIMIT}
+     */
+    private boolean branchUnsolved(final NodeKey nodeKey, final ModelStrategy strategy, final BoundPropagator propagator) {
+
+        if (!Double.isFinite(nodeKey.objective)
+                || myNodeStatistics.countBranchedNodes() >= UNSOLVED_BRANCH_LIMIT + myNodeStatistics.countTotalNodes() / UNSOLVED_BRANCH_LIMIT) {
+            return false;
+        }
+
+        int branchIntegerIndex = -1;
+        double smallestRange = Double.POSITIVE_INFINITY;
+        for (int i = 0, limit = strategy.countIntegerVariables(); i < limit; i++) {
+            double range = nodeKey.getUpperBound(i) - nodeKey.getLowerBound(i);
+            if (range > ZERO && range < smallestRange) {
+                branchIntegerIndex = i;
+                smallestRange = range;
+            }
+        }
+
+        if (branchIntegerIndex < 0) {
+            return false;
+        }
+
+        double middle = Math.floor((nodeKey.getLowerBound(branchIntegerIndex) + nodeKey.getUpperBound(branchIntegerIndex)) / TWO) + HALF;
+
+        NodeKey lowerBranch = this.dropIfInfeasible(nodeKey.createLowerBranch(branchIntegerIndex, middle, nodeKey.objective, propagator, null), strategy);
+        NodeKey upperBranch = this.dropIfInfeasible(nodeKey.createUpperBranch(branchIntegerIndex, middle, nodeKey.objective, propagator, null), strategy);
+
+        if (lowerBranch != null) {
+            myDeferredNodes.add(lowerBranch);
+        }
+        if (upperBranch != null) {
+            myDeferredNodes.add(upperBranch);
+        }
+
+        return myNodeStatistics.branched();
     }
 
     /**
@@ -1284,9 +1354,10 @@ public final class IntegerSolver extends GenericSolver {
 
                     nodeSolver.dispose();
                     if (IntegerSolver.isUnsolved(nodeResult, nodeKey)) {
-                        // Not solved, also not from scratch: the node can neither be bounded nor pruned. Leave its
-                        // subtree unexplored, with the node's bound remembered, and continue with the other nodes.
-                        return this.markUnresolved(nodeKey.objective);
+                        // Not solved, also not from scratch: the node can neither be bounded nor pruned. Branch it
+                        // without a solution or, if that's not possible, leave its subtree unexplored, with the
+                        // node's bound remembered. Then continue with the other nodes.
+                        return this.branchUnsolved(nodeKey, strategy, propagator) || this.markUnresolved(nodeKey.objective);
                     }
                     double incumbentValue = myBestResultSoFar != null ? myBestResultSoFar.getValue() : Double.NaN;
                     strategy.markInfeasible(nodeKey, myBestResultSoFar != null, incumbentValue);

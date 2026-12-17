@@ -37,6 +37,8 @@ import org.ojalgo.optimisation.Optimisation.Result;
 import org.ojalgo.optimisation.Optimisation.State;
 import org.ojalgo.optimisation.OptimisationCase;
 import org.ojalgo.optimisation.Variable;
+import org.ojalgo.optimisation.integer.IntegerStrategy;
+import org.ojalgo.optimisation.integer.IntegerStrategy.CutConfiguration;
 
 public class RevisedSimplexSolverTest extends OptimisationLinearTests {
 
@@ -716,6 +718,114 @@ public class RevisedSimplexSolverTest extends OptimisationLinearTests {
      *
      * @see CommonsMathSimplexSolverTest#testSolutionWithNegativeDecisionVariable()
      */
+    /**
+     * Recomputing the solution, when the iterations are done, may refactorise the basis, and reveal that it
+     * is singular. Rounding errors in the updates of the factorisation can hide that, here it is forced: x1
+     * and x2 have identical columns, and are made the basis of a solver that is otherwise done. The
+     * recomputed solution is then feasible, but not optimal, and it used to be accepted. There must be no cut
+     * candidates (there were, with NaN elements) and the iterations must continue, with a repaired basis.
+     */
+    @Test
+    public void testSingularOptimalBasis() {
+
+        LinearSolver.Builder builder = LinearSolver.newBuilder(-1.0, -2.0, -3.0);
+        builder.inequality(3.5, 1.0, 1.0, 1.0);
+        builder.inequality(3.5, 1.0, 1.0, 2.0);
+        builder.lower(0.0, 0.0, 0.0);
+        builder.upper(10.0, 10.0, 10.0);
+
+        RevisedStore store = builder.newSimplexStore(RevisedStore::new);
+        // Does not recompute the solution, that remains to be done
+        PrimalSimplexSolver solver = store.newPrimalSimplexSolver(new Optimisation.Options());
+
+        Result result = solver.solve();
+        TestUtils.assertStateNotLessThanOptimal(result);
+        TestUtils.assertEquals(-7.0, result.getValue());
+
+        boolean[] integer = { true, true, true, false, false };
+        CutConfiguration configuration = IntegerStrategy.DEFAULT.getCutConfiguration();
+        TestUtils.assertFalse(solver.generateCutCandidates(integer, configuration).isEmpty());
+
+        store.resetBasis(new int[] { 0, 1 });
+        TestUtils.assertTrue(store.isBasisSingular());
+
+        TestUtils.assertTrue(solver.isRecomputedInfeasible());
+        TestUtils.assertTrue(solver.generateCutCandidates(integer, configuration).isEmpty());
+
+        solver.iterateToOptimal(solver.prepareToIterate(false), true);
+
+        TestUtils.assertFalse(store.isBasisSingular());
+        TestUtils.assertEquals(-7.0, store.extractValue());
+        TestUtils.assertFalse(solver.generateCutCandidates(integer, configuration).isEmpty());
+    }
+
+    /**
+     * The basis can become singular in the primal iterations, when rounding errors make a pivot of an element
+     * that should be 0. Here it is forced: x1 and x2 have identical columns, and are made the basis. The
+     * primal iterations used to fail. Now they stop, and the dual iterations repair the basis and continue –
+     * the first 3 times, then they do fail.
+     */
+    @Test
+    public void testSingularBasisInPrimalIterations() {
+
+        LinearSolver.Builder builder = LinearSolver.newBuilder(-1.0, -2.0, -3.0);
+        builder.inequality(4.0, 1.0, 1.0, 1.0);
+        builder.inequality(6.0, 1.0, 1.0, 2.0);
+        builder.lower(0.0, 0.0, 0.0);
+        builder.upper(10.0, 10.0, 10.0);
+
+        RevisedStore store = builder.newSimplexStore(RevisedStore::new);
+        PhasedSimplexSolver solver = store.newPhasedSimplexSolver(new Optimisation.Options());
+
+        TestUtils.assertStateNotLessThanOptimal(solver.solve());
+        TestUtils.assertFalse(solver.isPrimalStoppedBySingularBasis());
+
+        SimplexSolver.IterDescr iteration = solver.prepareToIterate(false);
+
+        for (int i = 0; i < 3; i++) {
+
+            solver.basis(new int[] { 0, 1 });
+            TestUtils.assertTrue(store.isBasisSingular());
+
+            solver.doPrimalIterations(iteration, true);
+
+            TestUtils.assertTrue(solver.isPrimalStoppedBySingularBasis());
+            TestUtils.assertFalse(solver.isPrimalStoppedBySingularBasis());
+
+            solver.iterateToOptimal(iteration, true);
+
+            TestUtils.assertFalse(store.isBasisSingular());
+            TestUtils.assertEquals(-10.0, store.extractValue());
+        }
+
+        solver.basis(new int[] { 0, 1 });
+        solver.doPrimalIterations(iteration, true);
+
+        TestUtils.assertFalse(solver.isPrimalStoppedBySingularBasis());
+    }
+
+    /**
+     * Without dual iterations there is nothing that can repair a singular basis, and the result is FAILED.
+     */
+    @Test
+    public void testSingularBasisWithPrimalIterationsOnly() {
+
+        LinearSolver.Builder builder = LinearSolver.newBuilder(-1.0, -2.0, -3.0);
+        builder.inequality(4.0, 1.0, 1.0, 1.0);
+        builder.inequality(6.0, 1.0, 1.0, 2.0);
+        builder.lower(0.0, 0.0, 0.0);
+        builder.upper(10.0, 10.0, 10.0);
+
+        RevisedStore store = builder.newSimplexStore(RevisedStore::new);
+        PrimalSimplexSolver solver = store.newPrimalSimplexSolver(new Optimisation.Options(), 0, 1);
+
+        TestUtils.assertTrue(store.isBasisSingular());
+
+        Result result = solver.solve();
+
+        TestUtils.assertEquals(Optimisation.State.FAILED, result.getState());
+    }
+
     /**
      * x1 and x2 have identical columns, and both in the starting basis make it singular. The dual iterations
      * repair the basis, see {@link SimplexStore#repairBasis()}, instead of failing. x2 dominates x1 (same
