@@ -24,7 +24,7 @@ ojAlgo is available at [The Central (Maven) Repository](https://mvnrepository.co
 
 | Java | Released | ojAlgo |
 |------|----------|--------|
-| 22 | 2026-12-14 | 58.1.1 |
+| 22 | 2026-12-17 | 58.2.0 |
 | 11 | 2026-11-11 | 57.7.0 |
 | 8 | 2022-08-26 | 51.4.1 |
 | 7 | 2015-08-21 | 37.1.1 |
