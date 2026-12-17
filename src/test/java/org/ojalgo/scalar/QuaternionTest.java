@@ -48,10 +48,6 @@ public class QuaternionTest extends ScalarTests {
             super(new URL[] { classes }, ClassLoader.getPlatformClassLoader());
         }
 
-        boolean isLoaded(final String name) {
-            return this.findLoadedClass(name) != null;
-        }
-
         @Override
         protected Class<?> loadClass(final String name, final boolean resolve) throws ClassNotFoundException {
             if (!name.startsWith("org.ojalgo.")) {
@@ -67,6 +63,10 @@ public class QuaternionTest extends ScalarTests {
                 }
                 return retVal;
             }
+        }
+
+        boolean isLoaded(final String name) {
+            return this.findLoadedClass(name) != null;
         }
 
     }
@@ -86,8 +86,8 @@ public class QuaternionTest extends ScalarTests {
     }
 
     /**
-     * Initialising {@link Quaternion} must not initialise {@link org.ojalgo.array.Array2D}. Array2D initialises
-     * ArrayH256, which initialises Quaternion. When Quaternion in turn needed Array2D (through
+     * Initialising {@link Quaternion} must not initialise {@link org.ojalgo.array.Array2D}. Array2D
+     * initialises ArrayH256, which initialises Quaternion. When Quaternion in turn needed Array2D (through
      * {@link Quaternion#vector()}), one thread initialising Array2D and another initialising Array1D at the
      * same time could deadlock (#722).
      */

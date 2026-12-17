@@ -21,6 +21,7 @@
  */
 package org.ojalgo.scalar;
 
+import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.util.Random;
 
@@ -28,7 +29,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.ojalgo.TestUtils;
+import org.ojalgo.function.constant.BigMath;
 import org.ojalgo.function.constant.PrimitiveMath;
+import org.ojalgo.function.constant.RationalMath;
 
 public class RationalNumberTest extends ScalarTests {
 
@@ -159,6 +162,25 @@ public class RationalNumberTest extends ScalarTests {
         TestUtils.assertEquals(64L, base.power(6));
     }
 
+    /**
+     * {@link RationalMath.Prefix} could not be initialised, since it had prefixes that a
+     * {@link RationalNumber} can not represent.
+     */
+    @Test
+    public void testPrefix() throws ReflectiveOperationException {
+
+        for (Field field : RationalMath.Prefix.class.getFields()) {
+
+            BigDecimal expected = (BigDecimal) BigMath.Prefix.class.getField(field.getName()).get(null);
+            RationalNumber actual = (RationalNumber) field.get(null);
+
+            TestUtils.assertTrue(field.getName(), expected.compareTo(actual.toBigDecimal()) == 0);
+        }
+
+        TestUtils.assertEquals(RationalNumber.of(1L, 1_000_000_000_000_000_000L), RationalMath.Prefix.ATTO);
+        TestUtils.assertEquals(RationalNumber.of(1_000_000_000_000_000_000L, 1L), RationalMath.Prefix.EXA);
+    }
+
     @Test
     public void testRational() {
         TestUtils.assertEquals(RationalNumber.of(1, 10), RationalNumber.rational(0.1));
@@ -230,6 +252,61 @@ public class RationalNumberTest extends ScalarTests {
     })
     public void testValueOf(final long l) {
         this.testValueOf(Double.longBitsToDouble(l));
+    }
+
+    /**
+     * Numbers too large, or too close to zero, for a numerator and denominator that are both long. The large
+     * ones used to throw an ArithmeticException, and the small negative ones gave roughly -1E-19.
+     */
+    @Test
+    public void testValueOfOutOfRange() {
+
+        for (String number : new String[] { "9223372036854775808", "12345678901234567890.5", "1E+21", "1E+24", "1E+308" }) {
+
+            BigDecimal value = new BigDecimal(number);
+
+            TestUtils.assertTrue(number, RationalNumber.POSITIVE_INFINITY.equals(RationalNumber.valueOf(value)));
+            TestUtils.assertTrue(number, RationalNumber.POSITIVE_INFINITY.equals(RationalNumber.parse(number)));
+            TestUtils.assertTrue(number, RationalNumber.POSITIVE_INFINITY.equals(RationalNumber.valueOf(Double.valueOf(number))));
+        }
+
+        for (String number : new String[] { "-9223372036854775809", "-12345678901234567890.5", "-1E+21", "-1E+24", "-1E+308" }) {
+
+            BigDecimal value = new BigDecimal(number);
+
+            TestUtils.assertTrue(number, RationalNumber.NEGATIVE_INFINITY.equals(RationalNumber.valueOf(value)));
+            TestUtils.assertTrue(number, RationalNumber.NEGATIVE_INFINITY.equals(RationalNumber.parse(number)));
+            TestUtils.assertTrue(number, RationalNumber.NEGATIVE_INFINITY.equals(RationalNumber.valueOf(Double.valueOf(number))));
+        }
+
+        for (String number : new String[] { "1E-19", "1E-21", "1E-24", "-1E-19", "-1E-21", "-1E-24" }) {
+            TestUtils.assertTrue(number, RationalNumber.ZERO.equals(RationalNumber.valueOf(new BigDecimal(number))));
+        }
+
+        // The limits are still exact
+        TestUtils.assertTrue(RationalNumber.MAX_VALUE.equals(RationalNumber.valueOf(BigDecimal.valueOf(Long.MAX_VALUE))));
+        TestUtils.assertTrue(RationalNumber.MIN_VALUE.equals(RationalNumber.valueOf(BigDecimal.valueOf(Long.MIN_VALUE))));
+    }
+
+    /**
+     * When the numerator and denominator have to be rounded, a negative number is rounded the same way as the
+     * corresponding positive.
+     */
+    @Test
+    public void testValueOfRoundedNegative() {
+
+        BigDecimal value = new BigDecimal("0.1234567890123456789012");
+        RationalNumber positive = RationalNumber.valueOf(value);
+        RationalNumber negative = RationalNumber.valueOf(value.negate());
+
+        TestUtils.assertTrue(positive.negate().equals(negative));
+
+        RationalNumber milli = RationalMath.Prefix.MILLI;
+        RationalNumber atto = RationalMath.Prefix.ATTO;
+
+        TestUtils.assertTrue(RationalNumber.ZERO.equals(atto.multiply(milli)));
+        TestUtils.assertTrue(RationalNumber.ZERO.equals(atto.negate().multiply(milli)));
+        TestUtils.assertTrue(positive.multiply(positive).negate().equals(positive.multiply(negative)));
     }
 
 }

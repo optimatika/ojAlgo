@@ -26,10 +26,12 @@ import org.ojalgo.scalar.RationalNumber;
 
 public abstract class RationalMath {
 
+    /**
+     * The prefixes from {@link #ATTO} to {@link #EXA}. Those outside that range can not be represented by a
+     * {@link RationalNumber}.
+     */
     public static class Prefix {
 
-        public static final RationalNumber YOCTO = RationalNumber.valueOf(BigMath.Prefix.YOCTO);
-        public static final RationalNumber ZEPTO = RationalNumber.valueOf(BigMath.Prefix.ZEPTO);
         public static final RationalNumber ATTO = RationalNumber.valueOf(BigMath.Prefix.ATTO);
         public static final RationalNumber FEMTO = RationalNumber.valueOf(BigMath.Prefix.FEMTO);
         public static final RationalNumber PICO = RationalNumber.valueOf(BigMath.Prefix.PICO);
@@ -46,8 +48,6 @@ public abstract class RationalMath {
         public static final RationalNumber TERA = RationalNumber.valueOf(BigMath.Prefix.TERA);
         public static final RationalNumber PETA = RationalNumber.valueOf(BigMath.Prefix.PETA);
         public static final RationalNumber EXA = RationalNumber.valueOf(BigMath.Prefix.EXA);
-        public static final RationalNumber ZETTA = RationalNumber.valueOf(BigMath.Prefix.ZETTA);
-        public static final RationalNumber YOTTA = RationalNumber.valueOf(BigMath.Prefix.YOTTA);
 
     }
 

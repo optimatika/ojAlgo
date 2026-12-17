@@ -96,7 +96,7 @@ public final class Quaternion implements SelfDeclaringScalar<Quaternion>, Access
 
     public static final Quaternion I = new Quaternion(PrimitiveMath.ONE, PrimitiveMath.ZERO, PrimitiveMath.ZERO);
     public static final Quaternion IJK = new Quaternion(PrimitiveMath.ONE, PrimitiveMath.ONE, PrimitiveMath.ONE).versor();
-    public static final Quaternion INFINITY = Quaternion.makePolar(Double.POSITIVE_INFINITY, new double[] { IJK.i, IJK.j, IJK.k }, PrimitiveMath.ZERO);
+    public static final Quaternion INFINITY = new Quaternion(Double.POSITIVE_INFINITY);
     public static final Quaternion J = new Quaternion(PrimitiveMath.ZERO, PrimitiveMath.ONE, PrimitiveMath.ZERO);
     public static final Quaternion K = new Quaternion(PrimitiveMath.ZERO, PrimitiveMath.ZERO, PrimitiveMath.ONE);
     public static final Quaternion NaN = new Quaternion(PrimitiveMath.NaN, PrimitiveMath.NaN, PrimitiveMath.NaN, PrimitiveMath.NaN);
@@ -214,25 +214,10 @@ public final class Quaternion implements SelfDeclaringScalar<Quaternion>, Access
         double tmpK = PrimitiveMath.ZERO;
 
         switch (axis) {
-
-            case X:
-
-                tmpI = PrimitiveMath.SIN.invoke(tmpHalfAngle);
-                break;
-
-            case Y:
-
-                tmpJ = PrimitiveMath.SIN.invoke(tmpHalfAngle);
-                break;
-
-            case Z:
-
-                tmpK = PrimitiveMath.SIN.invoke(tmpHalfAngle);
-                break;
-
-            default:
-
-                throw new ProgrammingError("How could this happen?");
+            case X  -> tmpI = PrimitiveMath.SIN.invoke(tmpHalfAngle);
+            case Y  -> tmpJ = PrimitiveMath.SIN.invoke(tmpHalfAngle);
+            case Z  -> tmpK = PrimitiveMath.SIN.invoke(tmpHalfAngle);
+            default -> throw new ProgrammingError("How could this happen?");
         }
 
         return new Quaternion(tmpScalar, tmpI, tmpJ, tmpK);
@@ -256,8 +241,7 @@ public final class Quaternion implements SelfDeclaringScalar<Quaternion>, Access
             return (Quaternion) number;
         }
 
-        if (number instanceof ComplexNumber) {
-            ComplexNumber tmpComplex = (ComplexNumber) number;
+        if (number instanceof ComplexNumber tmpComplex) {
             return new Quaternion(tmpComplex.doubleValue(), tmpComplex.i, PrimitiveMath.ZERO, PrimitiveMath.ZERO);
         }
 
@@ -483,42 +467,25 @@ public final class Quaternion implements SelfDeclaringScalar<Quaternion>, Access
 
     @Override
     public double doubleValue(final int index) {
-        switch (index) {
-            case 0:
-                return myScalar;
-            case 1:
-                return i;
-            case 2:
-                return j;
-            case 3:
-                return k;
-            case 4:
-                return -i;
-            case 5:
-                return myScalar;
-            case 6:
-                return k;
-            case 7:
-                return -j;
-            case 8:
-                return -j;
-            case 9:
-                return -k;
-            case 10:
-                return myScalar;
-            case 11:
-                return i;
-            case 12:
-                return -k;
-            case 13:
-                return j;
-            case 14:
-                return -i;
-            case 15:
-                return myScalar;
-            default:
-                throw new ArrayIndexOutOfBoundsException();
-        }
+        return switch (index) {
+            case 0  -> myScalar;
+            case 1  -> i;
+            case 2  -> j;
+            case 3  -> k;
+            case 4  -> -i;
+            case 5  -> myScalar;
+            case 6  -> k;
+            case 7  -> -j;
+            case 8  -> -j;
+            case 9  -> -k;
+            case 10 -> myScalar;
+            case 11 -> i;
+            case 12 -> -k;
+            case 13 -> j;
+            case 14 -> -i;
+            case 15 -> myScalar;
+            default -> throw new ArrayIndexOutOfBoundsException();
+        };
     }
 
     @Override
@@ -546,10 +513,9 @@ public final class Quaternion implements SelfDeclaringScalar<Quaternion>, Access
         if (this == obj) {
             return true;
         }
-        if (!(obj instanceof Quaternion)) {
+        if (!(obj instanceof Quaternion other)) {
             return false;
         }
-        Quaternion other = (Quaternion) obj;
         if (Double.doubleToLongBits(myScalar) != Double.doubleToLongBits(other.myScalar) || Double.doubleToLongBits(i) != Double.doubleToLongBits(other.i)
                 || Double.doubleToLongBits(j) != Double.doubleToLongBits(other.j) || Double.doubleToLongBits(k) != Double.doubleToLongBits(other.k)) {
             return false;

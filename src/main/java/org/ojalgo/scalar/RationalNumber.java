@@ -133,6 +133,10 @@ public final class RationalNumber implements SelfDeclaringScalar<RationalNumber>
         }
     }
 
+    /**
+     * The numerator and denominator are both {@code long}. A number too large for that is returned as
+     * {@link #POSITIVE_INFINITY} or {@link #NEGATIVE_INFINITY}, and one too close to zero as {@link #ZERO}.
+     */
     public static RationalNumber valueOf(final Comparable<?> number) {
 
         if (number == null) {
@@ -161,30 +165,9 @@ public final class RationalNumber implements SelfDeclaringScalar<RationalNumber>
 
                 retNumer = tmpBigD.unscaledValue();
                 retDenom = BigInteger.TEN.pow(scale);
-
-                BigInteger gcd = retNumer.gcd(retDenom);
-                if (gcd.compareTo(BigInteger.ONE) > 0) {
-                    retNumer = retNumer.divide(gcd);
-                    retDenom = retDenom.divide(gcd);
-                }
             }
 
-            int bits = Math.max(retNumer.bitLength(), retDenom.bitLength());
-
-            if (bits > MAX_BITS) {
-                int shift = bits - MAX_BITS;
-                retNumer = retNumer.shiftRight(shift);
-                retDenom = retDenom.shiftRight(shift);
-            }
-
-            // final BigDecimal recreated = BigFunction.DIVIDE.invoke(new BigDecimal(retNumer), new
-            // BigDecimal(retDenom));
-            // if (recreated.plus(MathContext.DECIMAL32).compareTo(tmpBigDecimal.plus(MathContext.DECIMAL32))
-            // != 0) {
-            // BasicLogger.debug("{} != {}", tmpBigDecimal, recreated);
-            // }
-
-            return new RationalNumber(retNumer.longValue(), retDenom.longValue());
+            return RationalNumber.of(retNumer, retDenom);
         }
     }
 
@@ -327,7 +310,8 @@ public final class RationalNumber implements SelfDeclaringScalar<RationalNumber>
         final int bits = Math.max(numer.bitLength(), denom.bitLength());
         if (bits > MAX_BITS) {
             final int shift = bits - MAX_BITS;
-            numer = numer.shiftRight(shift);
+            // Shifting a negative number rounds it down, away from zero
+            numer = numer.signum() == -1 ? numer.negate().shiftRight(shift).negate() : numer.shiftRight(shift);
             denom = denom.shiftRight(shift);
         }
 

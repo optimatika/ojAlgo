@@ -44,4 +44,22 @@ public class BasicLoggerTest extends NetioTests {
         TestUtils.assertTrue(string.startsWith("123    1234   12345  123456 123456 "));
     }
 
+    /**
+     * Initialising {@link BasicLogger} must not initialise {@link BasicLogger.BasicWriter}, or any superclass
+     * of it that implements {@link BasicLogger}. Initialising such a class initialises BasicLogger, as it has
+     * default methods. With a dependency in both directions, one thread initialising BasicLogger and another
+     * initialising BasicWriter at the same time could deadlock.
+     */
+    @Test
+    public void testInitialisationDoesNotNeedBasicWriter() {
+
+        for (BasicLogger logger : new BasicLogger[] { BasicLogger.DEBUG, BasicLogger.ERROR, BasicLogger.NULL }) {
+            for (Class<?> type = logger.getClass(); type != null; type = type.getSuperclass()) {
+                if (BasicLogger.class.isAssignableFrom(type)) {
+                    TestUtils.assertFalse(type.getName(), type.isAssignableFrom(BasicLogger.BasicWriter.class));
+                }
+            }
+        }
+    }
+
 }

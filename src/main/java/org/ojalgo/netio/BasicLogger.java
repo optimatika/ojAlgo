@@ -21,7 +21,6 @@
  */
 package org.ojalgo.netio;
 
-import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.Writer;
@@ -58,104 +57,14 @@ import org.ojalgo.type.context.NumberContext;
  */
 public interface BasicLogger {
 
-    public static final class BasicWriter extends Writer implements BasicLogger {
-
-        private final PrintWriter myPrintWriter;
+    public static final class BasicWriter extends LogWriter implements BasicLogger {
 
         public BasicWriter(final OutputStream out) {
-            super();
-            myPrintWriter = new PrintWriter(out, true);
+            super(new PrintWriter(out, true));
         }
 
         public BasicWriter(final Writer out) {
-            super();
-            myPrintWriter = new PrintWriter(out, true);
-        }
-
-        @Override
-        public Optional<Writer> asWriter() {
-            return Optional.of(this);
-        }
-
-        @Override
-        public void close() throws IOException {
-            myPrintWriter.close();
-        }
-
-        @Override
-        public void flush() throws IOException {
-            myPrintWriter.flush();
-        }
-
-        @Override
-        public void print(final boolean value) {
-            myPrintWriter.print(value);
-        }
-
-        @Override
-        public void print(final byte value) {
-            myPrintWriter.print(value);
-        }
-
-        @Override
-        public void print(final char value) {
-            myPrintWriter.print(value);
-        }
-
-        @Override
-        public void print(final double value) {
-            myPrintWriter.print(value);
-        }
-
-        @Override
-        public void print(final float value) {
-            myPrintWriter.print(value);
-        }
-
-        @Override
-        public void print(final int value) {
-            myPrintWriter.print(value);
-        }
-
-        @Override
-        public void print(final long value) {
-            myPrintWriter.print(value);
-        }
-
-        @Override
-        public void print(final Object object) {
-            myPrintWriter.append(object.toString());
-        }
-
-        @Override
-        public void print(final short value) {
-            myPrintWriter.print(value);
-        }
-
-        @Override
-        public void print(final Throwable throwable) {
-            throwable.printStackTrace(myPrintWriter);
-        }
-
-        @Override
-        public void printf(final String format, final Object... args) {
-            myPrintWriter.printf(format, args);
-            myPrintWriter.println();
-        }
-
-        @Override
-        public void println() {
-            myPrintWriter.println();
-        }
-
-        @Override
-        public void println(final Object object) {
-            myPrintWriter.println(object);
-        }
-
-        @Override
-        public void write(final char[] cbuf, final int off, final int len) throws IOException {
-            myPrintWriter.write(cbuf, off, len);
+            super(new PrintWriter(out, true));
         }
 
     }
@@ -310,9 +219,9 @@ public interface BasicLogger {
 
     }
 
-    BasicLogger DEBUG = new BasicWriter(System.out);
+    BasicLogger DEBUG = new LogWriter.Console(System.out);
 
-    BasicLogger ERROR = new BasicWriter(System.err);
+    BasicLogger ERROR = new LogWriter.Console(System.err);
 
     BasicLogger NULL = new BasicLogger() {
 
