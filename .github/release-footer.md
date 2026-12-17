@@ -1,0 +1,1 @@
+Is ojAlgo part of your business? The [Optimatika Subscription](https://www.optimatika.se/subscription/?utm_source=github-release) gives you support from the maintainers, and the [Optimisation Service](https://www.optimatika.se/optimisation-service/?utm_source=github-release) solves the same models on a best-of-breed suite of solvers.
