@@ -317,11 +317,7 @@ public interface Structure2D extends Structure1D {
             if (this == obj) {
                 return true;
             }
-            if (obj == null || !(obj instanceof LongRowColumn)) {
-                return false;
-            }
-            final LongRowColumn other = (LongRowColumn) obj;
-            if (column != other.column || row != other.row) {
+            if (obj == null || !(obj instanceof final LongRowColumn other) || column != other.column || row != other.row) {
                 return false;
             }
             return true;
@@ -387,16 +383,14 @@ public interface Structure2D extends Structure1D {
             column = theCol;
         }
 
-        @SuppressWarnings("rawtypes")
         @Override
         public boolean equals(final Object obj) {
             if (this == obj) {
                 return true;
             }
-            if (obj == null || !(obj instanceof RowColumnKey)) {
+            if (obj == null || !(obj instanceof final RowColumnKey other)) {
                 return false;
             }
-            final RowColumnKey other = (RowColumnKey) obj;
             if (column == null) {
                 if (other.column != null) {
                     return false;
@@ -500,19 +494,19 @@ public interface Structure2D extends Structure1D {
     }
 
     static int firstInColumn(final Structure1D structure, final int col, final int defaultAndMinimum) {
-        return structure instanceof Structure2D ? Math.max(((Structure2D) structure).firstInColumn(col), defaultAndMinimum) : defaultAndMinimum;
+        return structure instanceof Structure2D s ? Math.max(s.firstInColumn(col), defaultAndMinimum) : defaultAndMinimum;
     }
 
     static long firstInColumn(final Structure1D structure, final long col, final long defaultAndMinimum) {
-        return structure instanceof Structure2D ? Math.max(((Structure2D) structure).firstInColumn((int) col), defaultAndMinimum) : defaultAndMinimum;
+        return structure instanceof Structure2D s ? Math.max(s.firstInColumn((int) col), defaultAndMinimum) : defaultAndMinimum;
     }
 
     static int firstInRow(final Structure1D structure, final int row, final int defaultAndMinimum) {
-        return structure instanceof Structure2D ? Math.max(((Structure2D) structure).firstInRow(row), defaultAndMinimum) : defaultAndMinimum;
+        return structure instanceof Structure2D s ? Math.max(s.firstInRow(row), defaultAndMinimum) : defaultAndMinimum;
     }
 
     static long firstInRow(final Structure1D structure, final long row, final long defaultAndMinimum) {
-        return structure instanceof Structure2D ? Math.max(((Structure2D) structure).firstInRow((int) row), defaultAndMinimum) : defaultAndMinimum;
+        return structure instanceof Structure2D s ? Math.max(s.firstInRow((int) row), defaultAndMinimum) : defaultAndMinimum;
     }
 
     static long index(final long structure, final long row, final long column) {
@@ -520,19 +514,19 @@ public interface Structure2D extends Structure1D {
     }
 
     static int limitOfColumn(final Structure1D structure, final int col, final int defaultAndMaximum) {
-        return structure instanceof Structure2D ? Math.min(((Structure2D) structure).limitOfColumn(col), defaultAndMaximum) : defaultAndMaximum;
+        return structure instanceof Structure2D s ? Math.min(s.limitOfColumn(col), defaultAndMaximum) : defaultAndMaximum;
     }
 
     static long limitOfColumn(final Structure1D structure, final long col, final long defaultAndMaximum) {
-        return structure instanceof Structure2D ? Math.min(((Structure2D) structure).limitOfColumn((int) col), defaultAndMaximum) : defaultAndMaximum;
+        return structure instanceof Structure2D s ? Math.min(s.limitOfColumn((int) col), defaultAndMaximum) : defaultAndMaximum;
     }
 
     static int limitOfRow(final Structure1D structure, final int row, final int defaultAndMaximum) {
-        return structure instanceof Structure2D ? Math.min(((Structure2D) structure).limitOfRow(row), defaultAndMaximum) : defaultAndMaximum;
+        return structure instanceof Structure2D s ? Math.min(s.limitOfRow(row), defaultAndMaximum) : defaultAndMaximum;
     }
 
     static long limitOfRow(final Structure1D structure, final long row, final long defaultAndMaximum) {
-        return structure instanceof Structure2D ? Math.min(((Structure2D) structure).limitOfRow((int) row), defaultAndMaximum) : defaultAndMaximum;
+        return structure instanceof Structure2D s ? Math.min(s.limitOfRow((int) row), defaultAndMaximum) : defaultAndMaximum;
     }
 
     static <R, C> RowColumnMapper<R, C> mapperOf(final Structure2D structure, final Structure1D.IndexMapper<R> rowMappwer,

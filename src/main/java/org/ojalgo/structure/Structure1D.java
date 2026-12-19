@@ -132,11 +132,7 @@ public interface Structure1D {
             if (this == obj) {
                 return true;
             }
-            if (obj == null || !(obj instanceof IntIndex)) {
-                return false;
-            }
-            final IntIndex other = (IntIndex) obj;
-            if (index != other.index) {
+            if (obj == null || !(obj instanceof final IntIndex other) || (index != other.index)) {
                 return false;
             }
             return true;
@@ -192,11 +188,7 @@ public interface Structure1D {
             if (this == obj) {
                 return true;
             }
-            if (obj == null || !(obj instanceof LongIndex)) {
-                return false;
-            }
-            final LongIndex other = (LongIndex) obj;
-            if (index != other.index) {
+            if (obj == null || !(obj instanceof final LongIndex other) || (index != other.index)) {
                 return false;
             }
             return true;

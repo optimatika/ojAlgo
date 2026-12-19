@@ -107,12 +107,19 @@ public class Expression extends ModelEntity<Expression> {
     private transient boolean myInfeasible = false;
     private transient Boolean myInteger = null;
     private transient BigDecimal myIntegerStep = null;
+    /**
+     * Sorted by variable index, so the linear factors are iterated in that order.
+     */
     private final Map<IntIndex, BigDecimal> myLinear;
     private final ExpressionsBasedModel myModel;
     /**
      * Set on a compensated copy, see {@link #compensate(Set)}: the model expression it was derived from.
      */
     private Expression myOrigin = null;
+    /**
+     * Sorted, see {@link IntRowColumn#compareTo(IntRowColumn)}, so the quadratic factors are iterated in that
+     * order.
+     */
     private Map<IntRowColumn, BigDecimal> myQuadratic;
     private transient boolean myRedundant = false;
     /**
@@ -132,7 +139,7 @@ public class Expression extends ModelEntity<Expression> {
 
         myShallowCopy = false;
 
-        myLinear = new HashMap<>();
+        myLinear = new TreeMap<>();
         myQuadratic = null;
     }
 
@@ -148,8 +155,8 @@ public class Expression extends ModelEntity<Expression> {
 
             myShallowCopy = false;
 
-            myLinear = new HashMap<>(expressionToCopy.getLinear());
-            myQuadratic = expressionToCopy.getQuadratic().map(HashMap::new).orElse(null);
+            myLinear = new TreeMap<>(expressionToCopy.getLinear());
+            myQuadratic = expressionToCopy.getQuadratic().map(TreeMap::new).orElse(null);
 
         } else {
 
@@ -959,7 +966,7 @@ public class Expression extends ModelEntity<Expression> {
 
     private Map<IntRowColumn, BigDecimal> ensureQuadratic() {
         if (myQuadratic == null) {
-            myQuadratic = new HashMap<>();
+            myQuadratic = new TreeMap<>();
         }
         return myQuadratic;
     }
