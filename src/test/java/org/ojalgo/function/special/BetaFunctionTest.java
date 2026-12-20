@@ -122,6 +122,17 @@ public class BetaFunctionTest {
         }
     }
 
+    /**
+     * a + b = 150 is beyond where the power in the Lanczos approximation of Γ(a + b) overflows
+     */
+    @Test
+    public void testRegularizedLargeParameters() {
+
+        TestUtils.assertEquals(BetaFunction.beta(75, 75), BetaFunction.beta(75.0, 75.0));
+
+        TestUtils.assertEquals(HALF, BetaFunction.Regularized.beta(HALF, 75.0, 75.0), 1E-12);
+    }
+
     @Test
     public void testRegularizedReducesToTheUsualBetaFunction() {
         int lim = 15;

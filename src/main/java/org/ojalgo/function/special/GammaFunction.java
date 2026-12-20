@@ -212,7 +212,15 @@ public abstract class GammaFunction {
                         xs += C[i] / (x1 + i);
                     }
 
-                    return POW.invoke(xa, x1 + HALF) * SQRT_TWO_PI * EXP.invoke(-xa) * xs;
+                    double power = POW.invoke(xa, x1 + HALF);
+
+                    if (Double.isInfinite(power)) {
+                        // The power overflows from x ≈ 142.4, the result not until x ≈ 171.6
+                        double half = POW.invoke(xa, (x1 + HALF) / TWO);
+                        return half * SQRT_TWO_PI * EXP.invoke(-xa) * xs * half;
+                    }
+
+                    return power * SQRT_TWO_PI * EXP.invoke(-xa) * xs;
                 }
             }
         }

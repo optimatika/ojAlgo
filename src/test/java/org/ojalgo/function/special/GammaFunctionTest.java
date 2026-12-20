@@ -46,6 +46,19 @@ public class GammaFunctionTest {
         }
     }
 
+    /**
+     * 171 is the largest integer argument for which Γ does not overflow
+     */
+    @Test
+    public void testCompareLargeImplementations() {
+
+        for (int n = 50; n <= 171; n++) {
+            TestUtils.assertEquals("n=" + n, GammaFunction.gamma(n), GammaFunction.gamma((double) n));
+        }
+
+        TestUtils.assertTrue("172", Double.isInfinite(GammaFunction.gamma(172.0)));
+    }
+
     @Test
     public void testCompareLogarithmicImplementations() {
 

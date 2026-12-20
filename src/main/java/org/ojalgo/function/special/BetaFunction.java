@@ -48,8 +48,9 @@ public abstract class BetaFunction {
         }
 
         /**
-         * Converges quickly when the limit is less than (a + 1) / (a + b + 2), slowly when it is close to 1. 50
-         * terms are then enough for any a and b that do not overflow {@link BetaFunction#beta(double, double)}.
+         * Converges quickly when the limit is less than (a + 1) / (a + b + 2), slowly when it is close to 1.
+         * 50 terms are then enough for any a and b that do not overflow
+         * {@link BetaFunction#beta(double, double)}.
          *
          * @see "https://dlmf.nist.gov/8.17#E22"
          */
