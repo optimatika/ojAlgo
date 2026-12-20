@@ -100,6 +100,28 @@ public class BetaFunctionTest {
         }
     }
 
+    /**
+     * scipy.special.betainc(a, b, x), SciPy 1.18.1. The rows marked "above" go through the symmetric branch.
+     */
+    @Test
+    public void testRegularizedAgainstSciPy() {
+        double[][] cases = { // x, a, b, betainc(a, b, x)
+                { 0.1, 2.0, 3.0, 0.05230000000000001 }, // below (a + 1) / (a + b + 2)
+                { 0.3, 0.5, 0.5, 0.36901011956554536 }, // below (a + 1) / (a + b + 2)
+                { 0.2, 5.0, 10.0, 0.1298396258304001 }, // below (a + 1) / (a + b + 2)
+                { 0.05, 1.5, 20.0, 0.44342120168569027 }, // below (a + 1) / (a + b + 2)
+                { 0.6, 10.0, 5.0, 0.27925698723840003 }, // below (a + 1) / (a + b + 2)
+                { 0.7, 2.0, 3.0, 0.9163 }, // above (a + 1) / (a + b + 2)
+                { 0.9, 0.5, 2.5, 0.9988855624584926 }, // above (a + 1) / (a + b + 2)
+                { 0.8, 10.0, 5.0, 0.8701603741696 }, // above (a + 1) / (a + b + 2)
+                { 0.999, 50.0, 2.0, 0.9987659096068829 }, // above (a + 1) / (a + b + 2)
+                { 0.95, 3.0, 0.5, 0.5945030477052723 }, // above (a + 1) / (a + b + 2)
+        };
+        for (double[] c : cases) {
+            TestUtils.assertEquals("x=" + c[0] + ", a=" + c[1] + ", b=" + c[2], c[3], BetaFunction.Regularized.beta(c[0], c[1], c[2]), 1E-12);
+        }
+    }
+
     @Test
     public void testRegularizedReducesToTheUsualBetaFunction() {
         int lim = 15;
