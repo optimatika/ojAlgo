@@ -89,6 +89,34 @@ public class TDistributionTest {
         }
     }
 
+    /**
+     * scipy.stats.t.cdf(x, df), SciPy 1.18.1
+     */
+    @Test
+    public void testDistributionAgainstSciPy() {
+        double[][] cases = { // degrees of freedom, x, cdf
+                { 3, -3.0, 0.02883444281121865 },
+                { 3, -0.5, 0.3257239824240755 },
+                { 3, 0.2, 0.5728648353768605 },
+                { 3, 2.5, 0.9561466764959672 },
+                { 6, -3.0, 0.012004098377865468 },
+                { 6, -0.5, 0.31744 },
+                { 6, 0.2, 0.5759565042430292 },
+                { 6, 2.5, 0.9767358838579163 },
+                { 10, -3.0, 0.006671827511284785 },
+                { 10, -0.5, 0.3139468028714865 },
+                { 10, 0.2, 0.5772554043098272 },
+                { 10, 2.5, 0.9842765778816955 },
+                { 30, -3.0, 0.0026949820328259727 },
+                { 30, -0.5, 0.3103615024425636 },
+                { 30, 0.2, 0.5785849214703376 },
+                { 30, 2.5, 0.9909421754659666 },
+        };
+        for (double[] c : cases) {
+            TestUtils.assertEquals("df=" + c[0] + ", x=" + c[1], c[2], TDistribution.of((int) c[0]).getDistribution(c[1]), 1E-10);
+        }
+    }
+
     @Test
     public void testDistributionCloseToZero() {
 
@@ -114,6 +142,43 @@ public class TDistributionTest {
                 TestUtils.assertEquals(-distribution.getQuantile(1.0 - probability), distribution.getQuantile(probability), ACCURACY);
                 TestUtils.assertEquals(probability, distribution.getDistribution(distribution.getQuantile(probability)), 0.001);
             }
+        }
+    }
+
+    /**
+     * scipy.stats.t.ppf(p, df), SciPy 1.18.1. The search in getQuantile stops at 1E-4 in probability.
+     */
+    @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
+    public void testQuantileAgainstSciPy() {
+        double[][] cases = { // degrees of freedom, p, ppf
+                { 3, 0.05, -2.353363434801824 },
+                { 3, 0.25, -0.7648923284043444 },
+                { 3, 0.4, -0.2766706623326898 },
+                { 3, 0.6, 0.2766706623326898 },
+                { 3, 0.9, 1.637744353696209 },
+                { 3, 0.975, 3.1824463052837078 },
+                { 6, 0.05, -1.943180280515305 },
+                { 6, 0.25, -0.7175581964914126 },
+                { 6, 0.4, -0.2648345329335734 },
+                { 6, 0.6, 0.2648345329335734 },
+                { 6, 0.9, 1.4397557472651483 },
+                { 6, 0.975, 2.4469118511449786 },
+                { 10, 0.05, -1.812461122811676 },
+                { 10, 0.25, -0.6998120613124317 },
+                { 10, 0.4, -0.2601848294920803 },
+                { 10, 0.6, 0.2601848294920803 },
+                { 10, 0.9, 1.372183641110336 },
+                { 10, 0.975, 2.228138851986274 },
+                { 30, 0.05, -1.6972608865939574 },
+                { 30, 0.25, -0.6827556933212927 },
+                { 30, 0.4, -0.2556053649519128 },
+                { 30, 0.6, 0.2556053649519128 },
+                { 30, 0.9, 1.3104150253913955 },
+                { 30, 0.975, 2.0422724563012378 },
+        };
+        for (double[] c : cases) {
+            TestUtils.assertEquals("df=" + c[0] + ", p=" + c[1], c[2], TDistribution.of((int) c[0]).getQuantile(c[1]), ACCURACY);
         }
     }
 
