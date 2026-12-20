@@ -248,6 +248,11 @@ public class TDistribution extends AbstractContinuous {
 
     public double getQuantile(final double probability) {
 
+        if (probability < HALF) {
+            // The search below doubles or halves the approximation, and only finds quantiles that are not negative
+            return -this.getQuantile(ONE - probability);
+        }
+
         double retVal = this.approximateQuantile(probability);
 
         if (Double.isInfinite(retVal)) {

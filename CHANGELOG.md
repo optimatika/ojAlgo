@@ -11,6 +11,17 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 > Corresponds to changes in the `develop` branch since the last release
 
+### Fixed
+
+#### org.ojalgo.function
+
+- `BetaFunction.Incomplete.beta(double, double, double)`, and the regularized function, summed the first 100 terms of a series that converges slowly when the limit is close to 1 – e.g. `Regularized.beta(1.0, 5.0, 0.5)` gave 0.86 rather than 1.0. They now use a continued fraction.
+
+#### org.ojalgo.random
+
+- `TDistribution.getQuantile(double)` never returned for probabilities less than 0.5, unless the degrees of freedom were 1, 2, 4 or infinite. Neither did `getLowerConfidenceQuantile(double)`, nor, about every other time, the generation of a random number.
+- `TDistribution.getDistribution(double)` was wrong for values close to 0 with 6 or more degrees of freedom – e.g. `TDistribution.of(10).getDistribution(0.0)` gave 0.57 rather than 0.5.
+
 ## [58.2.0] – 2026-12-17
 
 ### Added

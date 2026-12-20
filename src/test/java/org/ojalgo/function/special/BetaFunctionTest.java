@@ -21,6 +21,7 @@
  */
 package org.ojalgo.function.special;
 
+import static org.ojalgo.function.constant.PrimitiveMath.HALF;
 import static org.ojalgo.function.constant.PrimitiveMath.ONE;
 import static org.ojalgo.function.constant.PrimitiveMath.ZERO;
 
@@ -60,6 +61,23 @@ public class BetaFunctionTest {
             }
         }
 
+    }
+
+    /**
+     * I_x(a, b) = 1 - I_(1 - x)(b, a), and 1/2 in the middle when a = b
+     */
+    @Test
+    public void testIncompleteIsSymmetric() {
+        double[] parameters = { 0.5, 1.0, 2.5, 5.0, 10.0, 50.0 };
+        for (double a : parameters) {
+            TestUtils.assertEquals("a=" + a, HALF, BetaFunction.Regularized.beta(HALF, a, a), 1E-12);
+            for (double b : parameters) {
+                for (double x : new double[] { 0.001, 0.1, 0.4, 0.6, 0.9, 0.999 }) {
+                    TestUtils.assertEquals("x=" + x + ", a=" + a + ", b=" + b, ONE,
+                            BetaFunction.Regularized.beta(x, a, b) + BetaFunction.Regularized.beta(ONE - x, b, a), 1E-12);
+                }
+            }
+        }
     }
 
     @Test
