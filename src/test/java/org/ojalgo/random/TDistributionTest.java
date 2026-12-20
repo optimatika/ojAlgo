@@ -21,7 +21,11 @@
  */
 package org.ojalgo.random;
 
+import java.util.concurrent.TimeUnit;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.Timeout.ThreadMode;
 import org.ojalgo.TestUtils;
 import org.ojalgo.type.StandardType;
 import org.ojalgo.type.context.NumberContext;
@@ -82,6 +86,34 @@ public class TDistributionTest {
 
             //            TestUtils.assertEquals("Density(Inf): " + x, sInf.getDensity(x), gInf.getDensity(x), ACCURACY);
             //            TestUtils.assertEquals("Distribution(Inf): " + x, sInf.getDistribution(x), gInf.getDistribution(x), ACCURACY);
+        }
+    }
+
+    @Test
+    public void testDistributionCloseToZero() {
+
+        for (int degreesOfFreedom : new int[] { 1, 2, 3, 4, 5, 6, 10, 30, 100 }) {
+            TestUtils.assertEquals(0.5, TDistribution.of(degreesOfFreedom).getDistribution(0.0), 1E-12);
+        }
+
+        TestUtils.assertEquals(0.538839640717796, TDistribution.of(10).getDistribution(0.1), 1E-12);
+        TestUtils.assertEquals(0.461160359282204, TDistribution.of(10).getDistribution(-0.1), 1E-12);
+    }
+
+    @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
+    public void testLowerTail() {
+
+        for (int degreesOfFreedom : new int[] { 1, 2, 3, 4, 5, 6, 10, 30, 100 }) {
+
+            TDistribution distribution = TDistribution.of(degreesOfFreedom);
+
+            TestUtils.assertEquals(0.0, distribution.getQuantile(0.5), 1E-12);
+
+            for (double probability : new double[] { 0.0005, 0.005, 0.025, 0.1, 0.25, 0.4 }) {
+                TestUtils.assertEquals(-distribution.getQuantile(1.0 - probability), distribution.getQuantile(probability), ACCURACY);
+                TestUtils.assertEquals(probability, distribution.getDistribution(distribution.getQuantile(probability)), 0.001);
+            }
         }
     }
 

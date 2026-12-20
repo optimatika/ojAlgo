@@ -21,7 +21,7 @@
  */
 package org.ojalgo.function.special;
 
-import static org.ojalgo.function.constant.PrimitiveMath.ONE;
+import static org.ojalgo.function.constant.PrimitiveMath.*;
 
 import org.ojalgo.scalar.ComplexNumber;
 
@@ -36,22 +36,34 @@ public abstract class BetaFunction {
 
         public static double beta(final double limit, final double a, final double b) {
 
-            double tmp = ONE;
-            double sum = tmp / a;
-
-            // This implementation isn't very good numerically,
-            // but icreasing the number of iterations doesn't seem to help much.
-            for (int n = 1; n < 100; n++) {
-                tmp *= ((n - b) / n) * limit;
-                sum += tmp / (a + n);
+            if (b > ZERO && limit > (a + ONE) / (a + b + TWO)) {
+                return BetaFunction.beta(a, b) - Incomplete.continuedFraction(ONE - limit, b, a);
             }
 
-            // return Math.pow(limit, a) * sum;
-            return Math.exp((a * Math.log(limit)) + Math.log(sum));
+            return Incomplete.continuedFraction(limit, a, b);
         }
 
         public static double beta(final double limit, final int a, final int b) {
             return Incomplete.beta(limit, (double) a, (double) b);
+        }
+
+        /**
+         * Converges quickly when the limit is less than (a + 1) / (a + b + 2), slowly when it is close to 1. 50
+         * terms are then enough for any a and b that do not overflow {@link BetaFunction#beta(double, double)}.
+         *
+         * @see "https://dlmf.nist.gov/8.17#E22"
+         */
+        private static double continuedFraction(final double limit, final double a, final double b) {
+
+            double fraction = ONE;
+            for (int m = 50; m > 0; m--) {
+                double am = a + (2 * m);
+                fraction = ONE - (((a + m) * (a + b + m) * limit) / (am * (am + ONE))) / fraction;
+                fraction = ONE + ((m * (b - m) * limit) / ((am - ONE) * am)) / fraction;
+            }
+            fraction = ONE - (((a + b) * limit) / (a + ONE)) / fraction;
+
+            return (Math.pow(limit, a) * Math.pow(ONE - limit, b)) / (a * fraction);
         }
 
     }
