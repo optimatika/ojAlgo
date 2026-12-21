@@ -17,11 +17,13 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 - `BetaFunction.Incomplete.beta(double, double, double)`, and the regularized function, summed the first 100 terms of a series that converges slowly when the limit is close to 1 – e.g. `Regularized.beta(1.0, 5.0, 0.5)` gave 0.86 rather than 1.0. They now use a continued fraction.
 - `GammaFunction.gamma(double)` returned infinity for arguments between about 142.4 and 171.6, where the result fits in a double – e.g. `gamma(150.0)` gave infinity rather than 3.8e260. That also made `BetaFunction.beta(double, double)`, and the regularized incomplete beta function, fail when a + b is in that range.
+- `GammaFunction.Incomplete.lower(double, double)` returned 0 rather than nearly `gamma(x)` when the limit was large, and was inaccurate before that, since it summed only the first 100 terms of a series – e.g. `Regularized.lower(0.5, 40.0)` gave 0.0 rather than 1.0. `Incomplete.upper(double, double)` and the regularized functions were wrong in the same way. The `int` variants were correct.
 
 #### org.ojalgo.random
 
 - `TDistribution.getQuantile(double)` never returned for probabilities less than 0.5, unless the degrees of freedom were 1, 2, 4 or infinite. Neither did `getLowerConfidenceQuantile(double)`, nor, about every other time, the generation of a random number.
 - `TDistribution.getDistribution(double)` was wrong for values close to 0 with 6 or more degrees of freedom – e.g. `TDistribution.of(10).getDistribution(0.0)` gave 0.57 rather than 0.5.
+- `ChiSquareDistribution.getDistribution(double)` returned 0 rather than 1 for large values – e.g. `ChiSquareDistribution.of(1).getDistribution(80.0)`.
 
 ## [58.2.0] – 2026-12-17
 

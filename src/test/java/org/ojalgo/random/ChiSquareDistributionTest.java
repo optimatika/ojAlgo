@@ -118,6 +118,23 @@ public class ChiSquareDistributionTest {
 
     }
 
+    @Test
+    public void testDistributionOfLargeValues() {
+
+        for (int degreesOfFreedom = 1; degreesOfFreedom <= 50; degreesOfFreedom++) {
+
+            ChiSquareDistribution distribution = ChiSquareDistribution.of(degreesOfFreedom);
+
+            double previous = ZERO;
+            for (double value = ONE; value <= 1000; value++) {
+                double probability = distribution.getDistribution(value);
+                TestUtils.assertTrue(degreesOfFreedom + ": " + value, probability >= previous - 1E-12 && probability <= ONE + 1E-12);
+                previous = probability;
+            }
+            TestUtils.assertEquals(ONE, previous, 1E-12);
+        }
+    }
+
     /**
      * https://www.itl.nist.gov/div898/handbook/eda/section3/eda3674.htm
      */

@@ -37,23 +37,19 @@ public abstract class GammaFunction {
 
         public static double lower(final double x, final double limit) {
 
-            double base = Math.exp(-limit) * Math.pow(limit, x);
-
-            if (Math.abs(base) < MACHINE_EPSILON) {
-                return ZERO;
+            if (limit > Math.abs(x) + ONE) {
+                return GammaFunction.gamma(x) - Incomplete.upper(x, limit);
             }
 
-            double numerator = ONE, denominator = x;
+            double term = ONE / x;
 
-            double sum = numerator / denominator;
-            for (int i = 1; i < 100; i++) {
-                numerator *= limit;
-                denominator *= (x + i);
-                sum += (numerator / denominator);
+            double sum = term;
+            for (int i = 1; Math.abs(term) > Math.abs(sum) * MACHINE_EPSILON; i++) {
+                term *= limit / (x + i);
+                sum += term;
             }
 
-            return base * sum;
-
+            return Math.exp((x * Math.log(limit)) - limit) * sum;
         }
 
         public static double lower(final int n, final double limit) {
@@ -72,9 +68,21 @@ public abstract class GammaFunction {
             return ComplexNumber.NaN;
         }
 
+        /**
+         * @see "https://dlmf.nist.gov/8.9#E2"
+         */
         public static double upper(final double x, final double limit) {
-            // TODO Implement it!
-            return GammaFunction.gamma(x) - Incomplete.lower(x, limit);
+
+            if (!(limit > Math.abs(x) + ONE)) {
+                return GammaFunction.gamma(x) - Incomplete.lower(x, limit);
+            }
+
+            double fraction = limit + 201 - x;
+            for (int i = 100; i > 0; i--) {
+                fraction = (limit + (2 * i) - ONE - x) - ((i * (i - x)) / fraction);
+            }
+
+            return Math.exp((x * Math.log(limit)) - limit) / fraction;
         }
 
         public static double upper(final int n, final double limit) {

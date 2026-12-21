@@ -244,6 +244,20 @@ public class GammaFunctionTest {
 
     }
 
+    /**
+     * The integer variant is a finite sum
+     */
+    @Test
+    public void testRealIncompleteAgainstInt() {
+
+        for (int n : new int[] { 1, 2, 5, 10, 25, 50, 100 }) {
+            for (double x : new double[] { 0.1, 1.0, 10.0, 30.0, 50.0, 75.0, 100.0, 200.0, 500.0 }) {
+                TestUtils.assertEquals("n=" + n + ", x=" + x, GammaFunction.Regularized.lower(n, x), GammaFunction.Regularized.lower((double) n, x), 1E-12);
+                TestUtils.assertEquals("n=" + n + ", x=" + x, GammaFunction.Regularized.upper(n, x), GammaFunction.Regularized.upper((double) n, x), 1E-12);
+            }
+        }
+    }
+
     @Test
     public void testSpecialCaseLimitZero() {
 
