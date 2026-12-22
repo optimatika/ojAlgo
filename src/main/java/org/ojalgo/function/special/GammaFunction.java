@@ -30,6 +30,14 @@ public abstract class GammaFunction {
 
     public static abstract class Incomplete extends GammaFunction {
 
+        /**
+         * The finite sums of the integer variants are multiplied by {@code Math.exp(-limit)}, which loses
+         * precision when the limit is larger than about 708, and is 0 from about 745. With limits larger than
+         * this, and n not larger than {@link #LARGE_ARGUMENT}, the lower function equals {@code gamma(n)} to
+         * double precision.
+         */
+        private static final double LARGE_LIMIT = 700.0;
+
         public static ComplexNumber lower(final ComplexNumber z, final double limit) {
             // TODO Implement it!
             return ComplexNumber.NaN;
@@ -37,22 +45,38 @@ public abstract class GammaFunction {
 
         public static double lower(final double x, final double limit) {
 
+            if (limit < ZERO) {
+                return Incomplete.lowerNegativeLimit(x, limit);
+            }
+
             if (limit > Math.abs(x) + ONE) {
+                if (x > LARGE_ARGUMENT) {
+                    return Math.exp(Logarithmic.gamma(x) + Math.log(Regularized.lower(x, limit)));
+                }
                 return GammaFunction.gamma(x) - Incomplete.upper(x, limit);
             }
 
-            double term = ONE / x;
+            double exponent = (x * Math.log(limit)) - limit;
 
-            double sum = term;
-            for (int i = 1; Math.abs(term) > Math.abs(sum) * MACHINE_EPSILON; i++) {
-                term *= limit / (x + i);
-                sum += term;
+            if (x > LARGE_ARGUMENT) {
+                if (exponent - Math.log(x) > LARGE_EXPONENT) {
+                    return POSITIVE_INFINITY;
+                }
+                return Math.exp(exponent + Math.log(Incomplete.series(x, limit)));
             }
 
-            return Math.exp((x * Math.log(limit)) - limit) * sum;
+            return Math.exp(exponent) * Incomplete.series(x, limit);
         }
 
         public static double lower(final int n, final double limit) {
+
+            if (n > LARGE_ARGUMENT) {
+                return Incomplete.lower((double) n, limit);
+            }
+
+            if (limit > LARGE_LIMIT) {
+                return MissingMath.factorial(n - 1);
+            }
 
             double incr = ONE, sum = ONE;
             for (int k = 1; k < n; k++) {
@@ -68,24 +92,33 @@ public abstract class GammaFunction {
             return ComplexNumber.NaN;
         }
 
-        /**
-         * @see "https://dlmf.nist.gov/8.9#E2"
-         */
         public static double upper(final double x, final double limit) {
 
             if (!(limit > Math.abs(x) + ONE)) {
+                if (x > LARGE_ARGUMENT && limit >= ZERO) {
+                    return Math.exp(Logarithmic.gamma(x) + Math.log(Regularized.upper(x, limit)));
+                }
                 return GammaFunction.gamma(x) - Incomplete.lower(x, limit);
             }
 
-            double fraction = limit + 201 - x;
-            for (int i = 100; i > 0; i--) {
-                fraction = (limit + (2 * i) - ONE - x) - ((i * (i - x)) / fraction);
+            if (Double.isInfinite(limit)) {
+                return ZERO;
             }
 
-            return Math.exp((x * Math.log(limit)) - limit) / fraction;
+            double exponent = (x * Math.log(limit)) - limit;
+
+            if (x > LARGE_ARGUMENT) {
+                return Math.exp(exponent - Math.log(Incomplete.fraction(x, limit)));
+            }
+
+            return Math.exp(exponent) / Incomplete.fraction(x, limit);
         }
 
         public static double upper(final int n, final double limit) {
+
+            if (n > LARGE_ARGUMENT || limit > LARGE_LIMIT) {
+                return Incomplete.upper((double) n, limit);
+            }
 
             double incr = ONE, sum = ONE;
             for (int k = 1; k < n; k++) {
@@ -94,6 +127,63 @@ public abstract class GammaFunction {
             }
 
             return sum * Math.exp(-limit) * MissingMath.factorial(n - 1);
+        }
+
+        /**
+         * The continued fraction for the upper function, for limits larger than x + 1. The number of terms
+         * needed grows with the square root of x.
+         *
+         * @see "https://dlmf.nist.gov/8.9#E2"
+         */
+        private static double fraction(final double x, final double limit) {
+
+            int terms = (int) Math.max(HUNDRED, FOUR * Math.sqrt(Math.min(Math.abs(x), HUGE_ARGUMENT)));
+
+            double retVal = limit + ((2 * terms) + 1) - x;
+            for (int i = terms; i > 0; i--) {
+                retVal = (limit + (2 * i) - ONE - x) - ((i * (i - x)) / retVal);
+            }
+
+            return retVal;
+        }
+
+        /**
+         * With a negative limit the result is real only if x is an integer, otherwise this returns NaN. For
+         * positive x all terms of this series are positive, so there is no cancellation.
+         *
+         * @see "https://dlmf.nist.gov/8.7#E1"
+         */
+        private static double lowerNegativeLimit(final double x, final double limit) {
+
+            double power = ONE;
+            double term = ONE / x;
+
+            double sum = term;
+            for (int i = 1; Math.abs(term) > Math.abs(sum) * MACHINE_EPSILON; i++) {
+                power *= -limit / i;
+                term = power / (x + i);
+                sum += term;
+            }
+
+            return Math.pow(limit, x) * sum;
+        }
+
+        /**
+         * The series for the lower function, for limits up to x + 1.
+         *
+         * @see "https://dlmf.nist.gov/8.7#E1"
+         */
+        private static double series(final double x, final double limit) {
+
+            double term = ONE / x;
+
+            double retVal = term;
+            for (int i = 1; Math.abs(term) > Math.abs(retVal) * MACHINE_EPSILON; i++) {
+                term *= limit / (x + i);
+                retVal += term;
+            }
+
+            return retVal;
         }
 
     }
@@ -125,10 +215,25 @@ public abstract class GammaFunction {
         }
 
         public static double lower(final double x, final double limit) {
+
+            if (x > HUGE_ARGUMENT) {
+                return (ONE + Regularized.normal(x, limit)) / TWO;
+            }
+
+            if (x > LARGE_ARGUMENT && limit >= ZERO) {
+                if (limit > x + ONE) {
+                    return ONE - Regularized.upper(x, limit);
+                }
+                return Regularized.factor(x, limit) * Incomplete.series(x, limit);
+            }
+
             return GammaFunction.Incomplete.lower(x, limit) / GammaFunction.gamma(x);
         }
 
         public static double lower(final int n, final double limit) {
+            if (n > LARGE_ARGUMENT) {
+                return Regularized.lower((double) n, limit);
+            }
             return GammaFunction.Incomplete.lower(n, limit) / GammaFunction.gamma(n);
         }
 
@@ -137,11 +242,53 @@ public abstract class GammaFunction {
         }
 
         public static double upper(final double x, final double limit) {
+
+            if (x > HUGE_ARGUMENT) {
+                return (ONE - Regularized.normal(x, limit)) / TWO;
+            }
+
+            if (x > LARGE_ARGUMENT && limit >= ZERO) {
+                if (limit > x + ONE) {
+                    return Regularized.factor(x, limit) / Incomplete.fraction(x, limit);
+                }
+                return ONE - Regularized.lower(x, limit);
+            }
+
             return GammaFunction.Incomplete.upper(x, limit) / GammaFunction.gamma(x);
         }
 
         public static double upper(final int n, final double limit) {
+            if (n > LARGE_ARGUMENT) {
+                return Regularized.upper((double) n, limit);
+            }
             return GammaFunction.Incomplete.upper(n, limit) / GammaFunction.gamma(n);
+        }
+
+        /**
+         * {@code limit^x * exp(-limit) / gamma(x)} for large x, using Stirling's series for the gamma function,
+         * arranged so that nothing overflows, and so that there is no cancellation when the limit is close to x.
+         *
+         * @see "https://dlmf.nist.gov/5.11#E1"
+         */
+        private static double factor(final double x, final double limit) {
+
+            if (Double.isInfinite(limit)) {
+                return ZERO;
+            }
+
+            double difference = (limit - x) / x;
+            double squared = x * x;
+            double correction = ((((ONE / (1260 * squared)) - (ONE / 360)) / squared) + (ONE / TWELVE)) / x;
+
+            return Math.sqrt(x / TWO_PI) * Math.exp((x * (Math.log1p(difference) - difference)) - correction);
+        }
+
+        /**
+         * The normal approximation, scaled to the range [-1,1]. The error is at most 1.4E-7 when x is larger
+         * than {@link #HUGE_ARGUMENT}.
+         */
+        private static double normal(final double x, final double limit) {
+            return ErrorFunction.erf((limit - x) / Math.sqrt(TWO * x));
         }
 
     }
@@ -260,6 +407,20 @@ public abstract class GammaFunction {
         }
 
     }
+
+    /**
+     * The number of terms needed by the incomplete functions grows with the square root of x. With x larger than
+     * this the regularized functions use the normal approximation instead.
+     */
+    private static final double HUGE_ARGUMENT = 1E12;
+    /**
+     * The largest integer for which the gamma function fits in a double
+     */
+    private static final double LARGE_ARGUMENT = 171.0;
+    /**
+     * The exponential function of anything larger than this does not fit in a double
+     */
+    private static final double LARGE_EXPONENT = 710.0;
 
     public static ComplexNumber gamma(final ComplexNumber z) {
         return GammaFunction.LanczosApproximation.gamma(z);

@@ -66,12 +66,7 @@ public class ChiSquareDistributionTest {
 
         Normal normal = new Normal(degree, Math.sqrt(2 * degree));
 
-        ChiSquareDistribution approximation = new ChiSquareDistribution.NormalApproximation(degree);
         ChiSquareDistribution general = new ChiSquareDistribution(degree);
-
-        TestUtils.assertEquals(normal.getExpected(), approximation.getExpected(), accuracy1);
-        TestUtils.assertEquals(normal.getVariance(), approximation.getVariance(), accuracy1);
-        TestUtils.assertEquals(normal.getStandardDeviation(), approximation.getStandardDeviation(), accuracy1);
 
         TestUtils.assertEquals(normal.getExpected(), general.getExpected(), accuracy1);
         TestUtils.assertEquals(normal.getVariance(), general.getVariance(), accuracy1);
@@ -80,10 +75,6 @@ public class ChiSquareDistributionTest {
         for (int i = 1; i < 10; i++) {
             double p = i / TEN;
             double x = normal.getQuantile(p);
-
-            TestUtils.assertEquals(normal.getDensity(x), approximation.getDensity(x), accuracy1);
-            TestUtils.assertEquals(p, approximation.getDistribution(x), accuracy1);
-            TestUtils.assertEquals(x, approximation.getQuantile(p), accuracy1);
 
             TestUtils.assertEquals(normal.getDensity(x), general.getDensity(x), accuracy2);
             TestUtils.assertEquals(p, general.getDistribution(x), accuracy2);
@@ -119,6 +110,18 @@ public class ChiSquareDistributionTest {
     }
 
     @Test
+    public void testDistributionOfInfinity() {
+
+        for (int degreesOfFreedom = 1; degreesOfFreedom <= 100; degreesOfFreedom++) {
+
+            ChiSquareDistribution distribution = ChiSquareDistribution.of(degreesOfFreedom);
+
+            TestUtils.assertEquals("" + degreesOfFreedom, ONE, distribution.getDistribution(Double.POSITIVE_INFINITY), ZERO);
+            TestUtils.assertEquals("" + degreesOfFreedom, ZERO, distribution.getDensity(Double.POSITIVE_INFINITY), ZERO);
+        }
+    }
+
+    @Test
     public void testDistributionOfLargeValues() {
 
         for (int degreesOfFreedom = 1; degreesOfFreedom <= 50; degreesOfFreedom++) {
@@ -132,6 +135,61 @@ public class ChiSquareDistributionTest {
                 previous = probability;
             }
             TestUtils.assertEquals(ONE, previous, 1E-12);
+        }
+    }
+
+    @Test
+    public void testDistributionOfNegativeValues() {
+
+        for (int degreesOfFreedom = 1; degreesOfFreedom <= 100; degreesOfFreedom++) {
+
+            ChiSquareDistribution distribution = ChiSquareDistribution.of(degreesOfFreedom);
+
+            for (double value : new double[] { ZERO, -0.5, -1.0, -10.0, -1000.0 }) {
+                TestUtils.assertEquals(degreesOfFreedom + ": " + value, ZERO, distribution.getDistribution(value), ZERO);
+            }
+        }
+    }
+
+    /**
+     * The expected values are calculated with mpmath.
+     */
+    @Test
+    public void testManyDegreesOfFreedom() {
+
+        NumberContext accuracy = NumberContext.of(8);
+
+        TestUtils.assertEquals(0.52633934671803086, ChiSquareDistribution.of(51).getDistribution(51.0), accuracy);
+        TestUtils.assertEquals(0.039372300368661293, ChiSquareDistribution.of(51).getDensity(51.0), accuracy);
+        TestUtils.assertEquals(0.97648760219019132, ChiSquareDistribution.of(100).getDistribution(130.0), accuracy);
+        TestUtils.assertEquals(0.0032997291091396676, ChiSquareDistribution.of(100).getDensity(130.0), accuracy);
+        TestUtils.assertEquals(0.034115194861467119, ChiSquareDistribution.of(400).getDistribution(350.0), accuracy);
+        TestUtils.assertEquals(0.0029251538668280451, ChiSquareDistribution.of(400).getDensity(350.0), accuracy);
+        TestUtils.assertEquals(0.50594714617076036, ChiSquareDistribution.of(1000).getDistribution(1000.0), accuracy);
+        TestUtils.assertEquals(0.0089191339347558895, ChiSquareDistribution.of(1000).getDensity(1000.0), accuracy);
+        TestUtils.assertEquals(0.76032319517447864, ChiSquareDistribution.of(1000000).getDistribution(1001000.0), accuracy);
+        TestUtils.assertEquals(0.00021951268697256289, ChiSquareDistribution.of(1000000).getDensity(1001000.0), accuracy);
+
+        TestUtils.assertEquals(95.968748478163831, ChiSquareDistribution.of(50).getQuantile(0.9999), accuracy);
+        TestUtils.assertEquals(25.368018495373527, ChiSquareDistribution.of(51).getQuantile(0.001), accuracy);
+        TestUtils.assertEquals(97.337098355968687, ChiSquareDistribution.of(51).getQuantile(0.9999), accuracy);
+        TestUtils.assertEquals(999.33341240338097, ChiSquareDistribution.of(1000).getQuantile(0.5), accuracy);
+        TestUtils.assertEquals(1003292.8936864126, ChiSquareDistribution.of(1000000).getQuantile(0.99), accuracy);
+    }
+
+    @Test
+    public void testQuantileIsInverseOfDistribution() {
+
+        for (int degreesOfFreedom : new int[] { 1, 2, 3, 4, 5, 10, 30, 50, 51, 100, 342, 343, 1_000, 10_000 }) {
+
+            ChiSquareDistribution distribution = ChiSquareDistribution.of(degreesOfFreedom);
+
+            for (double probability : new double[] { 1E-9, 1E-6, 0.001, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999, 0.9999, 0.999999 }) {
+                TestUtils.assertEquals(degreesOfFreedom + ": " + probability, probability, distribution.getDistribution(distribution.getQuantile(probability)), 1E-11);
+            }
+
+            TestUtils.assertEquals(ZERO, distribution.getQuantile(ZERO), ZERO);
+            TestUtils.assertTrue(Double.POSITIVE_INFINITY == distribution.getQuantile(ONE));
         }
     }
 

@@ -36,7 +36,11 @@ public class ChiSquareDistribution extends AbstractContinuous {
 
         @Override
         public double getDistribution(final double value) {
-            return -Math.expm1(-value / TWO);
+            if (value <= ZERO) {
+                return ZERO;
+            } else {
+                return -Math.expm1(-value / TWO);
+            }
         }
 
         @Override
@@ -46,73 +50,37 @@ public class ChiSquareDistribution extends AbstractContinuous {
 
     }
 
-    static final class NormalApproximation extends ChiSquareDistribution {
-
-        private final Normal myApproximation;
-
-        NormalApproximation(final double degreesOfFreedom) {
-
-            super(degreesOfFreedom);
-
-            myApproximation = new Normal(degreesOfFreedom, Math.sqrt(TWO * degreesOfFreedom));
-        }
-
-        @Override
-        public double getDistribution(final double value) {
-            return myApproximation.getDistribution(value);
-        }
-
-        @Override
-        public double getExpected() {
-            return myApproximation.getExpected();
-        }
-
-        @Override
-        public double getQuantile(final double probability) {
-            return myApproximation.getQuantile(probability);
-        }
-
-        @Override
-        public double getStandardDeviation() {
-            return myApproximation.getStandardDeviation();
-        }
-
-        @Override
-        public double getVariance() {
-            return myApproximation.getVariance();
-        }
-
-        @Override
-        double calculateDensity(final double value) {
-            return myApproximation.getDensity(value);
-        }
-
-    }
-
-    private static final double _0_0001 = 0.0001;
+    private static final double QUANTILE_ACCURACY = 1E-13;
 
     static final Normal NORMAL = new Normal();
 
     public static ChiSquareDistribution of(final int degreesOfFreedom) {
         if (degreesOfFreedom == 2) {
             return new Degree2();
-        } else if (degreesOfFreedom > 50) {
-            return new NormalApproximation(degreesOfFreedom);
         } else {
             return new ChiSquareDistribution(degreesOfFreedom);
         }
     }
 
     private final double myDegreesOfFreedom;
+    /**
+     * The logarithm of the constant that the density is divided by
+     */
+    private final double myLogConstant;
 
     ChiSquareDistribution(final double degreesOfFreedom) {
+
         super();
+
+        double halfFreedom = degreesOfFreedom / TWO;
+
         myDegreesOfFreedom = degreesOfFreedom;
+        myLogConstant = (halfFreedom * Math.log(TWO)) + GammaFunction.Logarithmic.gamma(halfFreedom);
     }
 
     @Override
     public final double getDensity(final double value) {
-        if (value <= ZERO) {
+        if (value <= ZERO || Double.isInfinite(value)) {
             return ZERO;
         } else {
             return this.calculateDensity(value);
@@ -120,14 +88,26 @@ public class ChiSquareDistribution extends AbstractContinuous {
     }
 
     public double getDistribution(final double value) {
-        return GammaFunction.Regularized.lower(myDegreesOfFreedom / TWO, value / TWO);
+        if (value <= ZERO) {
+            return ZERO;
+        } else {
+            return GammaFunction.Regularized.lower(myDegreesOfFreedom / TWO, value / TWO);
+        }
     }
 
     public double getExpected() {
         return myDegreesOfFreedom;
     }
 
+    /**
+     * Newton's method, starting from an approximation. Falls back to bisection when a step ends up outside the
+     * interval known to contain the quantile.
+     */
     public double getQuantile(final double probability) {
+
+        if (probability == ZERO) {
+            return ZERO;
+        }
 
         double retVal = this.approximateQuantile(probability);
 
@@ -135,31 +115,35 @@ public class ChiSquareDistribution extends AbstractContinuous {
             return retVal;
         }
 
-        double reverse = this.getDistribution(retVal);
+        double lower = ZERO, higher = POSITIVE_INFINITY;
 
-        double lower = retVal, higher = retVal;
+        for (int i = 0; i < 100; i++) {
 
-        if ((probability - reverse) > _0_0001) {
-            do {
-                higher *= TWO;
-            } while (this.getDistribution(higher) <= probability);
-        } else if ((reverse - probability) > _0_0001) {
-            do {
-                lower /= TWO;
-            } while (this.getDistribution(lower) >= probability);
-        } else {
-            return retVal;
-        }
+            double current = retVal;
+            double error = this.getDistribution(current) - probability;
 
-        do {
-            retVal = (lower + higher) / TWO;
-            reverse = this.getDistribution(retVal);
-            if (reverse < probability) {
-                lower = retVal;
-            } else if (reverse > probability) {
-                higher = retVal;
+            if (error > ZERO) {
+                higher = current;
+            } else if (error < ZERO) {
+                lower = current;
+            } else {
+                return current;
             }
-        } while (Math.abs(reverse - probability) >= _0_0001);
+
+            retVal = current - (error / this.getDensity(current));
+
+            if (!(retVal > lower && retVal < higher)) {
+                if (Double.isInfinite(higher)) {
+                    retVal = ONE + (TWO * current);
+                } else {
+                    retVal = (lower + higher) / TWO;
+                }
+            }
+
+            if (Math.abs(retVal - current) <= QUANTILE_ACCURACY * current) {
+                return retVal;
+            }
+        }
 
         return retVal;
     }
@@ -174,10 +158,7 @@ public class ChiSquareDistribution extends AbstractContinuous {
     }
 
     double calculateDensity(final double value) {
-
-        double halfFreedom = myDegreesOfFreedom / TWO;
-
-        return (Math.pow(value, halfFreedom - ONE) * Math.exp(-value / TWO)) / (Math.pow(TWO, halfFreedom) * GammaFunction.gamma(halfFreedom));
+        return Math.exp((((myDegreesOfFreedom / TWO) - ONE) * Math.log(value)) - (value / TWO) - myLogConstant);
     }
 
 }

@@ -23,13 +23,24 @@ package org.ojalgo.function.special;
 
 import static org.ojalgo.function.constant.PrimitiveMath.*;
 
+import java.util.concurrent.TimeUnit;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.Timeout.ThreadMode;
 import org.ojalgo.TestUtils;
 import org.ojalgo.scalar.ComplexNumber;
 import org.ojalgo.type.StandardType;
 import org.ojalgo.type.context.NumberContext;
 
 public class GammaFunctionTest {
+
+    static void doTestRegularized(final int n, final double limit, final double lower, final double upper) {
+        TestUtils.assertEquals(lower, GammaFunction.Regularized.lower(n, limit), 1E-12);
+        TestUtils.assertEquals(upper, GammaFunction.Regularized.upper(n, limit), 1E-12);
+        TestUtils.assertEquals(lower, GammaFunction.Regularized.lower((double) n, limit), 1E-12);
+        TestUtils.assertEquals(upper, GammaFunction.Regularized.upper((double) n, limit), 1E-12);
+    }
 
     @Test
     public void testCompareImplementations() {
@@ -255,6 +266,124 @@ public class GammaFunctionTest {
                 TestUtils.assertEquals("n=" + n + ", x=" + x, GammaFunction.Regularized.lower(n, x), GammaFunction.Regularized.lower((double) n, x), 1E-12);
                 TestUtils.assertEquals("n=" + n + ", x=" + x, GammaFunction.Regularized.upper(n, x), GammaFunction.Regularized.upper((double) n, x), 1E-12);
             }
+        }
+    }
+
+    /**
+     * The expected values are calculated with mpmath.
+     */
+    @Test
+    public void testIntIncompleteLargeLimit() {
+
+        NumberContext accuracy = NumberContext.of(12);
+
+        TestUtils.assertEquals(2.8313545808812749E179, GammaFunction.Incomplete.upper(171, 701.0), accuracy);
+        TestUtils.assertEquals(1.5605456270644228E146, GammaFunction.Incomplete.upper(171, 800.0), accuracy);
+        TestUtils.assertEquals(5.7448042200930499E102, GammaFunction.Incomplete.upper(150, 750.0), accuracy);
+        TestUtils.assertEquals(5.6330094041285788E-138, GammaFunction.Incomplete.upper(100, 1000.0), accuracy);
+
+        for (int n = 1; n <= 171; n++) {
+            for (double limit : new double[] { 1_000.0, 10_000.0, 1E6, 1E300, Double.MAX_VALUE, Double.POSITIVE_INFINITY }) {
+                String message = "n=" + n + ", limit=" + limit;
+                TestUtils.assertEquals(message, GammaFunction.gamma(n), GammaFunction.Incomplete.lower(n, limit), ZERO);
+                TestUtils.assertEquals(message, ONE, GammaFunction.Regularized.lower(n, limit), ZERO);
+                TestUtils.assertEquals(message, ZERO, GammaFunction.Regularized.upper(n, limit), 1E-12);
+            }
+            TestUtils.assertEquals("n=" + n, ZERO, GammaFunction.Incomplete.upper(n, Double.POSITIVE_INFINITY), ZERO);
+        }
+    }
+
+    /**
+     * The gamma function does not fit in a double, but these do. The expected values are calculated with
+     * mpmath.
+     */
+    @Test
+    public void testIncompleteLargeArgument() {
+
+        NumberContext accuracy = NumberContext.of(12);
+
+        TestUtils.assertEquals(0.0021512686236037771, GammaFunction.Incomplete.lower(172, 1.0), accuracy);
+        TestUtils.assertEquals(5.0735292772274968E298, GammaFunction.Incomplete.lower(172, 100.0), accuracy);
+        TestUtils.assertEquals(1.453032364206577E297, GammaFunction.Incomplete.lower(1000, 2.0), accuracy);
+        TestUtils.assertEquals(2.4798517307047979E307, GammaFunction.Incomplete.upper(172, 200.0), accuracy);
+        TestUtils.assertEquals(3.6118071988068522E244, GammaFunction.Incomplete.upper(172, 500.0), accuracy);
+        TestUtils.assertEquals(4.8867628567322074E41, GammaFunction.Incomplete.upper(1000, 9000.0), accuracy);
+
+        TestUtils.assertEquals(ZERO, GammaFunction.Incomplete.lower(200, ZERO), ZERO);
+        TestUtils.assertTrue(Double.POSITIVE_INFINITY == GammaFunction.Incomplete.upper(200, ZERO));
+        TestUtils.assertTrue(Double.POSITIVE_INFINITY == GammaFunction.Incomplete.lower(200, Double.POSITIVE_INFINITY));
+        TestUtils.assertEquals(ZERO, GammaFunction.Incomplete.upper(200, Double.POSITIVE_INFINITY), ZERO);
+    }
+
+    @Test
+    public void testRealIncompleteInfiniteLimit() {
+
+        for (double x : new double[] { 0.1, 1.0, 2.5, 10.0, 100.0, -0.5 }) {
+            TestUtils.assertEquals("x=" + x, GammaFunction.gamma(x), GammaFunction.Incomplete.lower(x, Double.POSITIVE_INFINITY), ZERO);
+            TestUtils.assertEquals("x=" + x, ZERO, GammaFunction.Incomplete.upper(x, Double.POSITIVE_INFINITY), ZERO);
+            TestUtils.assertEquals("x=" + x, ONE, GammaFunction.Regularized.lower(x, Double.POSITIVE_INFINITY), ZERO);
+            TestUtils.assertEquals("x=" + x, ZERO, GammaFunction.Regularized.upper(x, Double.POSITIVE_INFINITY), ZERO);
+        }
+    }
+
+    /**
+     * Real only if x is an integer. The expected values are calculated with mpmath.
+     */
+    @Test
+    public void testRealIncompleteNegativeLimit() {
+
+        NumberContext accuracy = NumberContext.of(12);
+
+        TestUtils.assertEquals(1.0, GammaFunction.Incomplete.lower(2.0, -1.0), accuracy);
+        TestUtils.assertEquals(-0.060901588375160184, GammaFunction.Incomplete.lower(3.0, -0.5), accuracy);
+        TestUtils.assertEquals(20.7781121978613, GammaFunction.Incomplete.lower(4.0, -2.0), accuracy);
+        TestUtils.assertEquals(-64208702621289.285, GammaFunction.Incomplete.lower(5.0, -20.0), accuracy);
+        TestUtils.assertEquals(8.5588866069064357E36, GammaFunction.Incomplete.lower(10.0, -50.0), accuracy);
+
+        TestUtils.assertEquals(ZERO, GammaFunction.Incomplete.upper(2.0, -1.0), accuracy);
+        TestUtils.assertEquals(2.0609015883751602, GammaFunction.Incomplete.upper(3.0, -0.5), accuracy);
+        TestUtils.assertEquals(-14.7781121978613, GammaFunction.Incomplete.upper(4.0, -2.0), accuracy);
+        TestUtils.assertEquals(64208702621313.285, GammaFunction.Incomplete.upper(5.0, -20.0), accuracy);
+        TestUtils.assertEquals(-8.5588866069064357E36, GammaFunction.Incomplete.upper(10.0, -50.0), accuracy);
+
+        TestUtils.assertTrue(Double.isNaN(GammaFunction.Incomplete.lower(0.5, -1.0)));
+        TestUtils.assertTrue(Double.isNaN(GammaFunction.Incomplete.upper(0.5, -1.0)));
+    }
+
+    /**
+     * The number of terms needed must not grow without bound
+     */
+    @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
+    public void testRegularizedHugeArgument() {
+
+        for (double x : new double[] { 1E10, 1E14, 1E18, 1E300 }) {
+            TestUtils.assertEquals(HALF, GammaFunction.Regularized.lower(x, x), 1E-5);
+            TestUtils.assertEquals(HALF, GammaFunction.Regularized.upper(x, x), 1E-5);
+            TestUtils.assertTrue(Double.POSITIVE_INFINITY == GammaFunction.Incomplete.lower(x, x));
+            TestUtils.assertTrue(Double.POSITIVE_INFINITY == GammaFunction.Incomplete.upper(x, x));
+        }
+    }
+
+    /**
+     * The expected values are calculated with mpmath.
+     */
+    @Test
+    public void testRegularizedLargeArgument() {
+
+        GammaFunctionTest.doTestRegularized(172, 150.0, 0.041889780115172679, 0.95811021988482732);
+        GammaFunctionTest.doTestRegularized(200, 200.0, 0.50940341800723633, 0.49059658199276367);
+        GammaFunctionTest.doTestRegularized(200, 300.0, 0.99999999966288967, 3.3711032555258843E-10);
+        GammaFunctionTest.doTestRegularized(1000, 1050.0, 0.94132888862268192, 0.058671111377318077);
+        GammaFunctionTest.doTestRegularized(1000000, 1001000.0, 0.84134478636834029, 0.15865521363165971);
+        TestUtils.assertEquals(0.46438178191632214, GammaFunction.Regularized.lower(171.5, 170.0), 1E-12);
+        TestUtils.assertEquals(0.53561821808367786, GammaFunction.Regularized.upper(171.5, 170.0), 1E-12);
+        TestUtils.assertEquals(0.05330177233892692, GammaFunction.Regularized.lower(1000.5, 950.0), 1E-12);
+        TestUtils.assertEquals(0.94669822766107308, GammaFunction.Regularized.upper(1000.5, 950.0), 1E-12);
+
+        for (int n : new int[] { 172, 1_000, 1_000_000 }) {
+            GammaFunctionTest.doTestRegularized(n, ZERO, ZERO, ONE);
+            GammaFunctionTest.doTestRegularized(n, Double.POSITIVE_INFINITY, ONE, ZERO);
         }
     }
 
