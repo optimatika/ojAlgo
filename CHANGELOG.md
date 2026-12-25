@@ -11,10 +11,17 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 > Corresponds to changes in the `develop` branch since the last release
 
+### Added
+
+#### org.ojalgo.function
+
+- `ErrorFunction.erfci(double)`, the inverse of the complementary error function.
+
 ### Fixed
 
 #### org.ojalgo.function
 
+- `ErrorFunction.erfi(double)` summed the first 500 terms of a series that converges slowly when the argument is close to -1 or 1 – e.g. `erfi(0.9999)` gave 2.43 rather than 2.75. `erf(double)` returned exactly -1 or 1 for arguments beyond -4 and 4, and `erfc(double)` lost all its digits before that – e.g. `erfc(5.0)` gave 0.0 rather than 1.5e-12.
 - `BetaFunction.Incomplete.beta(double, double, double)`, and the regularized function, summed the first 100 terms of a series that converges slowly when the limit is close to 1 – e.g. `Regularized.beta(1.0, 5.0, 0.5)` gave 0.86 rather than 1.0. They now use a continued fraction.
 - `GammaFunction.gamma(double)` returned infinity for arguments between about 142.4 and 171.6, where the result fits in a double – e.g. `gamma(150.0)` gave infinity rather than 3.8e260. That also made `BetaFunction.beta(double, double)`, and the regularized incomplete beta function, fail when a + b is in that range.
 - `GammaFunction.Incomplete.lower(double, double)` returned 0 rather than nearly `gamma(x)` when the limit was large, and was inaccurate before that, since it summed only the first 100 terms of a series – e.g. `Regularized.lower(0.5, 40.0)` gave 0.0 rather than 1.0. `Incomplete.upper(double, double)` and the regularized functions were wrong in the same way. The `int` variants were correct for limits up to about 700, but could return 0 or NaN for larger ones – e.g. `Incomplete.upper(171, 800.0)` gave 0.0 rather than 1.6e146, and `Regularized.lower(2, Double.POSITIVE_INFINITY)` gave NaN rather than 1.0.
@@ -22,6 +29,7 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 #### org.ojalgo.random
 
+- `Normal.getQuantile(double)` was wrong in the tails, and gave nothing between 3.47 standard deviations from the mean and infinity – e.g. `Normal.standard().getQuantile(1E-6)` gave -3.47 rather than -4.75. `Normal.getDistribution(double)` returned 0 or 1 when more than 5.66 standard deviations from the mean. Also affected were `LogNormal`, `TDistribution.ofInfinity()` and the confidence quantiles of the random processes.
 - `TDistribution.getQuantile(double)` never returned for probabilities less than 0.5, unless the degrees of freedom were 1, 2, 4 or infinite. Neither did `getLowerConfidenceQuantile(double)`, nor, about every other time, the generation of a random number.
 - `TDistribution.getDistribution(double)` was wrong for values close to 0 with 6 or more degrees of freedom – e.g. `TDistribution.of(10).getDistribution(0.0)` gave 0.57 rather than 0.5.
 - `ChiSquareDistribution.getDistribution(double)` returned 0 rather than 1 for large values – e.g. `ChiSquareDistribution.of(1).getDistribution(80.0)`. For negative values it returned NaN or something other than 0 – e.g. `ChiSquareDistribution.of(4).getDistribution(-1.0)` gave 0.18. For positive infinity it returned NaN rather than 1.
