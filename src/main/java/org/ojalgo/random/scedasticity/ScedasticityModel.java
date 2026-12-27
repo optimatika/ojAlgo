@@ -29,6 +29,16 @@ import org.ojalgo.series.primitive.PrimitiveSeries;
 
 public interface ScedasticityModel {
 
+    /**
+     * A copy with the same parameters and current state. Updating the copy must not affect this instance, so
+     * any implementation with a state that {@link #update(double)} changes needs to override this method.
+     *
+     * @return By default this instance
+     */
+    default ScedasticityModel copy() {
+        return this;
+    }
+
     double getMean();
 
     default double getStandardDeviation() {

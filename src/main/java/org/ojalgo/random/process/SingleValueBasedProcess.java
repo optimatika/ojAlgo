@@ -45,9 +45,10 @@ abstract class SingleValueBasedProcess<D extends Distribution> extends AbstractP
         Array2D<Double> tmpRealisationValues = Array2D.R064.make(numberOfRealisations, numberOfSteps);
 
         for (int r = 0; r < numberOfRealisations; r++) {
+            SingleValueBasedProcess<D> tmpProcess = this.newRealisation();
             double tmpCurrentValue = tmpInitialValue;
             for (int s = 0; s < numberOfSteps; s++) {
-                tmpCurrentValue = this.doStep(stepSize, this.getNormalisedRandomIncrement());
+                tmpCurrentValue = tmpProcess.doStep(stepSize, tmpProcess.getNormalisedRandomIncrement());
                 tmpRealisationValues.set(r, s, tmpCurrentValue);
             }
             myCurrentValue = tmpInitialValue;
@@ -64,6 +65,14 @@ abstract class SingleValueBasedProcess<D extends Distribution> extends AbstractP
     @Override
     void setCurrentValue(final double currentValue) {
         myCurrentValue = currentValue;
+    }
+
+    /**
+     * The process to use for one simulated realisation. It starts with the state this process currently has.
+     * Needs to be overridden if there is more state than the current value.
+     */
+    SingleValueBasedProcess<D> newRealisation() {
+        return this;
     }
 
 }

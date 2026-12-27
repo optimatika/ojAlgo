@@ -58,6 +58,31 @@ public class TestGARCH extends RandomScedasticityTests {
     }
 
     /**
+     * A copy has the same parameters and the same history, but is updated independently
+     */
+    @Test
+    public void testCopy() {
+
+        GARCH model = GARCH.newInstance(2, 3, 10.0, 2.0);
+        model.update(13.0);
+        model.update(9.0);
+
+        GARCH copy = model.copy();
+
+        for (int t = 0; t < 5; t++) {
+            TestUtils.assertEquals(model.getMean(), copy.getMean());
+            TestUtils.assertEquals(model.getVariance(), copy.getVariance());
+            model.update(10.0 + t);
+            copy.update(10.0 + t);
+        }
+
+        double expected = model.getVariance();
+        copy.update(20.0);
+        TestUtils.assertEquals(expected, model.getVariance());
+        TestUtils.assertTrue(copy.getVariance() > expected);
+    }
+
+    /**
      * The mean/expected value should be constant
      */
     @Test

@@ -109,10 +109,14 @@ public final class GARCH extends AbstractScedasticity {
     private final double[] myWeights;
 
     public GARCH(final int p, final int q) {
+        this(p, new ARCH(q));
+    }
+
+    private GARCH(final int p, final ARCH arch) {
 
         super();
 
-        myARCH = new ARCH(q);
+        myARCH = arch;
 
         myVariances = new double[p];
         myWeights = new double[p];
@@ -126,6 +130,13 @@ public final class GARCH extends AbstractScedasticity {
     public GARCH errorWeights(final double... lagged) {
         myARCH.errorWeights(lagged);
         return this;
+    }
+
+    public GARCH copy() {
+        GARCH retVal = new GARCH(myVariances.length, myARCH.copy());
+        System.arraycopy(myVariances, 0, retVal.myVariances, 0, myVariances.length);
+        System.arraycopy(myWeights, 0, retVal.myWeights, 0, myWeights.length);
+        return retVal;
     }
 
     public double getMean() {
