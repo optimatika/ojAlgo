@@ -23,6 +23,7 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 #### org.ojalgo.random
 
 - `TDistribution.getQuantile(double)` never returned for probabilities less than 0.5, unless the degrees of freedom were 1, 2, 4 or infinite. Neither did `getLowerConfidenceQuantile(double)`, nor, about every other time, the generation of a random number.
+- `TDistribution.getQuantile(double)` stopped when the probability was within 0.0001, which made it wrong in the tails unless the degrees of freedom were 1, 2, 4 or infinite – e.g. `TDistribution.of(10).getQuantile(0.9999)` gave 5.970 rather than 5.694.
 - `TDistribution.getDistribution(double)` was wrong for values close to 0 with 6 or more degrees of freedom – e.g. `TDistribution.of(10).getDistribution(0.0)` gave 0.57 rather than 0.5.
 - `ChiSquareDistribution.getDistribution(double)` returned 0 rather than 1 for large values – e.g. `ChiSquareDistribution.of(1).getDistribution(80.0)`. For negative values it returned NaN or something other than 0 – e.g. `ChiSquareDistribution.of(4).getDistribution(-1.0)` gave 0.18. For positive infinity it returned NaN rather than 1.
 - `ChiSquareDistribution.of(int)` returned a normal approximation when there were more than 50 degrees of freedom – e.g. `ChiSquareDistribution.of(51).getDistribution(51.0)` gave 0.5 rather than 0.526. It is now exact for any degrees of freedom.
