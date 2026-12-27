@@ -146,7 +146,7 @@ public class TDistributionTest {
     }
 
     /**
-     * scipy.stats.t.ppf(p, df), SciPy 1.18.1. The search in getQuantile stops at 1E-4 in probability.
+     * scipy.stats.t.ppf(p, df), SciPy 1.18.1
      */
     @Test
     @Timeout(value = 10, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
@@ -178,7 +178,56 @@ public class TDistributionTest {
                 { 30, 0.975, 2.0422724563012378 },
         };
         for (double[] c : cases) {
-            TestUtils.assertEquals("df=" + c[0] + ", p=" + c[1], c[2], TDistribution.of((int) c[0]).getQuantile(c[1]), ACCURACY);
+            TestUtils.assertEquals("df=" + c[0] + ", p=" + c[1], c[2], TDistribution.of((int) c[0]).getQuantile(c[1]), NumberContext.of(8));
+        }
+    }
+
+    /**
+     * The expected values are calculated with mpmath.
+     */
+    @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
+    public void testQuantileInTheTails() {
+        double[][] cases = { // degrees of freedom, p, quantile
+                { 3, 1E-9, -1033.1096745038078 },
+                { 3, 1E-6, -103.29946778041935 },
+                { 3, 0.0001, -22.203742273204185 },
+                { 3, 0.999, 10.214531852407386 },
+                { 3, 0.9999, 22.203742273204185 },
+                { 3, 0.999999, 103.29946778041935 },
+                { 5, 1E-9, -98.93722464836996 },
+                { 5, 1E-6, -24.771029720515944 },
+                { 5, 0.0001, -9.67756630088259 },
+                { 5, 0.999, 5.89342953135601 },
+                { 5, 0.9999, 9.67756630088259 },
+                { 5, 0.999999, 24.771029720515944 },
+                { 10, 1E-9, -20.144697766673996 },
+                { 10, 1E-6, -9.75199549094058 },
+                { 10, 0.0001, -5.693820101457512 },
+                { 10, 0.999, 4.143700494046589 },
+                { 10, 0.9999, 5.693820101457512 },
+                { 10, 0.999999, 9.75199549094058 },
+                { 30, 1E-9, -8.445862796274243 },
+                { 30, 1E-6, -5.871117120418883 },
+                { 30, 0.0001, -4.233985957272021 },
+                { 30, 0.999, 3.385184866829305 },
+                { 30, 0.9999, 4.233985957272021 },
+                { 30, 0.999999, 5.871117120418883 },
+                { 100, 1E-9, -6.598939820655532 },
+                { 100, 1E-6, -5.048830877228346 },
+                { 100, 0.0001, -3.8615997909500597 },
+                { 100, 0.999, 3.173739493738783 },
+                { 100, 0.9999, 3.8615997909500597 },
+                { 100, 0.999999, 5.048830877228346 },
+        };
+        for (double[] c : cases) {
+            TDistribution distribution = TDistribution.of((int) c[0]);
+            TestUtils.assertEquals("df=" + c[0] + ", p=" + c[1], c[2], distribution.getQuantile(c[1]), NumberContext.of(8));
+        }
+        for (int degreesOfFreedom : new int[] { 3, 5, 6, 10, 30, 100 }) {
+            TDistribution distribution = TDistribution.of(degreesOfFreedom);
+            TestUtils.assertTrue(Double.NEGATIVE_INFINITY == distribution.getQuantile(0.0));
+            TestUtils.assertTrue(Double.POSITIVE_INFINITY == distribution.getQuantile(1.0));
         }
     }
 
