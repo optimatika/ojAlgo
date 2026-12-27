@@ -30,6 +30,7 @@ import org.ojalgo.TestUtils;
 import org.ojalgo.function.constant.PrimitiveMath;
 import org.ojalgo.matrix.store.RawStore;
 import org.ojalgo.random.Normal;
+import org.ojalgo.random.Normal1D;
 import org.ojalgo.random.process.GaussianField.Mean;
 import org.ojalgo.type.context.NumberContext;
 import org.ojalgo.type.keyvalue.EntryPair;
@@ -38,6 +39,63 @@ import org.ojalgo.type.keyvalue.EntryPair;
  * @author apete
  */
 public class GaussianProcessTest {
+
+    /**
+     * k(x1,x2) = exp(-|x1-x2|), without any noise
+     */
+    private static final GaussianField.Covariance<Double> EXPONENTIAL = new GaussianField.Covariance<Double>() {
+
+        @Override
+        public void calibrate(final Collection<EntryPair.KeyedPrimitive<Double>> observations, final Mean<Double> mean) {}
+
+        @Override
+        public double invoke(final Double key1, final Double key2) {
+            return Math.exp(-Math.abs(key1.doubleValue() - key2.doubleValue()));
+        }
+    };
+
+    /**
+     * The current value is that of the last key, not the largest value.
+     */
+    @Test
+    public void testCurrentValueIsAtLastKey() {
+
+        GaussianProcess process = new GaussianProcess(EXPONENTIAL);
+        process.addObservation(0.0, 2.0);
+        process.addObservation(1.0, 1.0);
+
+        TestUtils.assertEquals(1.0, process.getValue());
+
+        process.setValue(3.0);
+
+        TestUtils.assertEquals(3.0, process.getValue());
+        TestUtils.assertEquals(2.0, process.getDistribution(0.0).getExpected());
+        TestUtils.assertEquals(3.0, process.getDistribution(1.0).getExpected());
+    }
+
+    /**
+     * Without noise the process is known, with variance 0, where there is an observation. With this covariance
+     * function only the closest observation matters outside the range of the observations: At distance 1 the
+     * mean is exp(-1) times that value, and the variance is 1 - exp(-2).
+     */
+    @Test
+    public void testObservationsWithEqualValues() {
+
+        GaussianProcess process = new GaussianProcess(EXPONENTIAL);
+        TestUtils.assertTrue(process.addObservation(0.0, 1.0));
+        TestUtils.assertTrue(process.addObservation(1.0, 1.0));
+
+        GaussianField<Double> field = new GaussianField<>(EXPONENTIAL);
+        field.addObservation(0.0, 1.0);
+        field.addObservation(1.0, 1.0);
+
+        for (Normal1D actual : new Normal1D[] { process.getDistribution(new Double[] { 1.0, 2.0 }), field.getDistribution(1.0, 2.0) }) {
+            TestUtils.assertEquals(1.0, actual.getExpected().doubleValue(0));
+            TestUtils.assertEquals(Math.exp(-1.0), actual.getExpected().doubleValue(1));
+            TestUtils.assertEquals(1.0 - Math.exp(-2.0), actual.getVariance().doubleValue(1));
+        }
+        TestUtils.assertEquals(0.0, process.getDistribution(1.0).getVariance());
+    }
 
     @Test
     public void testTutorial() {
