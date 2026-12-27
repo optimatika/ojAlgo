@@ -131,6 +131,15 @@ public final class ARCH extends AbstractScedasticity {
         return this;
     }
 
+    public ARCH copy() {
+        ARCH retVal = new ARCH(mySquaredErrors.length);
+        retVal.myBase = myBase;
+        retVal.myMean = myMean;
+        System.arraycopy(mySquaredErrors, 0, retVal.mySquaredErrors, 0, mySquaredErrors.length);
+        System.arraycopy(myWeights, 0, retVal.myWeights, 0, myWeights.length);
+        return retVal;
+    }
+
     public double getMean() {
         return myMean;
     }

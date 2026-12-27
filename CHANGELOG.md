@@ -27,6 +27,7 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 - `ChiSquareDistribution.getDistribution(double)` returned 0 rather than 1 for large values – e.g. `ChiSquareDistribution.of(1).getDistribution(80.0)`. For negative values it returned NaN or something other than 0 – e.g. `ChiSquareDistribution.of(4).getDistribution(-1.0)` gave 0.18. For positive infinity it returned NaN rather than 1.
 - `ChiSquareDistribution.of(int)` returned a normal approximation when there were more than 50 degrees of freedom – e.g. `ChiSquareDistribution.of(51).getDistribution(51.0)` gave 0.5 rather than 0.526. It is now exact for any degrees of freedom.
 - `ChiSquareDistribution.getQuantile(double)` stopped when the probability was within 0.0001, which made it wrong in the tails – e.g. `ChiSquareDistribution.of(50).getQuantile(0.9999)` gave 133.9 rather than 96.0. For the probability 0 it returned infinity rather than 0.
+- `StationaryNormalProcess.simulate(int, int, double)` started each realisation with the variance the previous one ended with, rather than the current variance of the ARCH or GARCH model, and left the model changed. With a current variance of 0.74, and a long term variance of 0.1, the first step had the variance 0.1. There is a new method `ScedasticityModel.copy()` that a model with a state needs to implement.
 
 ## [58.2.0] – 2026-12-17
 
