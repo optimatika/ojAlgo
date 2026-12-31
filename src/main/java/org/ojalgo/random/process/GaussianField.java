@@ -25,6 +25,7 @@ import static org.ojalgo.function.constant.PrimitiveMath.ZERO;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.TreeSet;
 
@@ -81,17 +82,26 @@ public final class GaussianField<K extends Comparable<? super K>> extends Random
         };
     }
 
+    /**
+     * Ordered by key, and then by value. The natural ordering of {@link KeyedPrimitive} only considers the
+     * value – with that, only the first of several observations with equal values would be kept.
+     */
+    static <K extends Comparable<? super K>> TreeSet<KeyedPrimitive<K>> newObservations() {
+        Comparator<KeyedPrimitive<K>> byKey = Comparator.comparing(KeyedPrimitive::getKey);
+        return new TreeSet<>(byKey.thenComparingDouble(KeyedPrimitive::doubleValue));
+    }
+
     private Covariance<K> myCovarianceFunction;
     private Mean<K> myMeanFunction;
 
     private TreeSet<KeyedPrimitive<K>> myObservations;
 
     public GaussianField(final Covariance<K> covarFunc) {
-        this((Mean<K>) GaussianField.mean(), covarFunc, new TreeSet<KeyedPrimitive<K>>());
+        this((Mean<K>) GaussianField.mean(), covarFunc, GaussianField.newObservations());
     }
 
     public GaussianField(final Mean<K> meanFunc, final Covariance<K> covarFunc) {
-        this(meanFunc, covarFunc, new TreeSet<KeyedPrimitive<K>>());
+        this(meanFunc, covarFunc, GaussianField.newObservations());
     }
 
     GaussianField(final Covariance<K> covarFunc, final TreeSet<KeyedPrimitive<K>> observations) {

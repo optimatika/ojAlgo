@@ -37,7 +37,7 @@ import org.ojalgo.type.keyvalue.EntryPair.KeyedPrimitive;
  */
 abstract class MultipleValuesBasedProcess<D extends Distribution> extends AbstractProcess<D> {
 
-    private final TreeSet<EntryPair.KeyedPrimitive<Double>> myObservations = new TreeSet<>();
+    private final TreeSet<EntryPair.KeyedPrimitive<Double>> myObservations = GaussianField.newObservations();
 
     MultipleValuesBasedProcess() {
         super();
