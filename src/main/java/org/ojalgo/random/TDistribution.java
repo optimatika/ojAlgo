@@ -177,9 +177,6 @@ public class TDistribution extends AbstractContinuous {
 
     }
 
-    private static final double _0_0001 = 0.0001;
-    private static final Normal NORMAL = new Normal();
-
     public static TDistribution of(final int degreesOfFreedom) {
         switch (degreesOfFreedom) {
             case 1:
@@ -225,13 +222,11 @@ public class TDistribution extends AbstractContinuous {
 
         if (value >= ZERO) {
 
-            double x = myDegreesOfFreedom / ((value * value) + myDegreesOfFreedom);
-
-            return ONE - (HALF * BetaFunction.Regularized.beta(x, myDegreesOfFreedom / TWO, HALF));
+            return ONE - this.calculateUpperTail(value);
 
         } else {
 
-            return ONE - this.getDistribution(-value);
+            return this.calculateUpperTail(-value);
         }
 
         //        return HALF + (value * myConstant
@@ -248,44 +243,13 @@ public class TDistribution extends AbstractContinuous {
 
     public double getQuantile(final double probability) {
 
+        this.checkProbabilty(probability);
+
         if (probability < HALF) {
-            // The search below doubles or halves the approximation, and only finds quantiles that are not negative
-            return -this.getQuantile(ONE - probability);
-        }
-
-        double retVal = this.approximateQuantile(probability);
-
-        if (Double.isInfinite(retVal)) {
-            return retVal;
-        }
-
-        double reverse = this.getDistribution(retVal);
-
-        double lower = retVal, higher = retVal;
-
-        if ((probability - reverse) > _0_0001) {
-            do {
-                higher *= TWO;
-            } while (this.getDistribution(higher) <= probability);
-        } else if ((reverse - probability) > _0_0001) {
-            do {
-                lower /= TWO;
-            } while (this.getDistribution(lower) >= probability);
+            return -this.calculateUpperQuantile(probability);
         } else {
-            return retVal;
+            return this.calculateUpperQuantile(ONE - probability);
         }
-
-        do {
-            retVal = (lower + higher) / TWO;
-            reverse = this.getDistribution(retVal);
-            if (reverse < probability) {
-                lower = retVal;
-            } else if (reverse > probability) {
-                higher = retVal;
-            }
-        } while (Math.abs(reverse - probability) >= _0_0001);
-
-        return retVal;
     }
 
     @Override
@@ -299,8 +263,38 @@ public class TDistribution extends AbstractContinuous {
         }
     }
 
-    private double approximateQuantile(final double probability) {
-        return NORMAL.getQuantile(probability);
+    /**
+     * Newton's method on the logarithms of the value and the probability. The upper tail is at most half of (1
+     * + x<sup>2</sup>/n)<sup>-n/2</sup>, so the search starts from a value that is too large, and it then
+     * decreases until it has converged. The slope is the value times the density, in a form that does not
+     * underflow before the tail does.
+     *
+     * @param probability The probability of a larger value, not more than 0.5
+     */
+    private double calculateUpperQuantile(final double probability) {
+
+        double retVal, next = Math.sqrt(myDegreesOfFreedom * (Math.pow(TWO * probability, -TWO / myDegreesOfFreedom) - ONE));
+
+        do {
+            retVal = next;
+            double tail = this.calculateUpperTail(retVal);
+            double base = ONE + ((retVal * retVal) / myDegreesOfFreedom);
+            double slope = myConstant * (retVal / Math.sqrt(base)) * Math.pow(base, -myDegreesOfFreedom / TWO);
+            next = retVal * Math.exp((Math.log(tail / probability) * tail) / slope);
+        } while (next < retVal);
+
+        return retVal;
+    }
+
+    /**
+     * @param value Not negative
+     * @return P(>value)
+     */
+    private double calculateUpperTail(final double value) {
+
+        double x = myDegreesOfFreedom / ((value * value) + myDegreesOfFreedom);
+
+        return HALF * BetaFunction.Regularized.beta(x, myDegreesOfFreedom / TWO, HALF);
     }
 
 }

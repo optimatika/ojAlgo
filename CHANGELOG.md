@@ -11,10 +11,17 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 > Corresponds to changes in the `develop` branch since the last release
 
+### Added
+
+#### org.ojalgo.function
+
+- `ErrorFunction.erfci(double)`, the inverse of the complementary error function.
+
 ### Fixed
 
 #### org.ojalgo.function
 
+- `ErrorFunction.erfi(double)` summed the first 500 terms of a series that converges slowly when the argument is close to -1 or 1 – e.g. `erfi(0.9999)` gave 2.43 rather than 2.75. `erf(double)` returned exactly -1 or 1 for arguments beyond -4 and 4, and `erfc(double)` lost all its digits before that – e.g. `erfc(5.0)` gave 0.0 rather than 1.5e-12.
 - `BetaFunction.Incomplete.beta(double, double, double)`, and the regularized function, summed the first 100 terms of a series that converges slowly when the limit is close to 1 – e.g. `Regularized.beta(1.0, 5.0, 0.5)` gave 0.86 rather than 1.0. They now use a continued fraction.
 - `GammaFunction.gamma(double)` returned infinity for arguments between about 142.4 and 171.6, where the result fits in a double – e.g. `gamma(150.0)` gave infinity rather than 3.8e260. That also made `BetaFunction.beta(double, double)`, and the regularized incomplete beta function, fail when a + b is in that range.
 - `GammaFunction.Incomplete.lower(double, double)` returned 0 rather than nearly `gamma(x)` when the limit was large, and was inaccurate before that, since it summed only the first 100 terms of a series – e.g. `Regularized.lower(0.5, 40.0)` gave 0.0 rather than 1.0. `Incomplete.upper(double, double)` and the regularized functions were wrong in the same way. The `int` variants were correct for limits up to about 700, but could return 0 or NaN for larger ones – e.g. `Incomplete.upper(171, 800.0)` gave 0.0 rather than 1.6e146, and `Regularized.lower(2, Double.POSITIVE_INFINITY)` gave NaN rather than 1.0.
@@ -22,12 +29,15 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 #### org.ojalgo.random
 
+- `Normal.getQuantile(double)` was wrong in the tails, and gave nothing between 3.47 standard deviations from the mean and infinity – e.g. `Normal.standard().getQuantile(1E-6)` gave -3.47 rather than -4.75. `Normal.getDistribution(double)` returned 0 or 1 when more than 5.66 standard deviations from the mean. Also affected were `LogNormal`, `TDistribution.ofInfinity()` and the confidence quantiles of the random processes.
 - `TDistribution.getQuantile(double)` never returned for probabilities less than 0.5, unless the degrees of freedom were 1, 2, 4 or infinite. Neither did `getLowerConfidenceQuantile(double)`, nor, about every other time, the generation of a random number.
+- `TDistribution.getQuantile(double)` stopped when the probability was within 0.0001, which made it wrong in the tails unless the degrees of freedom were 1, 2, 4 or infinite – e.g. `TDistribution.of(10).getQuantile(0.9999)` gave 5.970 rather than 5.694.
 - `TDistribution.getDistribution(double)` was wrong for values close to 0 with 6 or more degrees of freedom – e.g. `TDistribution.of(10).getDistribution(0.0)` gave 0.57 rather than 0.5.
 - `ChiSquareDistribution.getDistribution(double)` returned 0 rather than 1 for large values – e.g. `ChiSquareDistribution.of(1).getDistribution(80.0)`. For negative values it returned NaN or something other than 0 – e.g. `ChiSquareDistribution.of(4).getDistribution(-1.0)` gave 0.18. For positive infinity it returned NaN rather than 1.
 - `ChiSquareDistribution.of(int)` returned a normal approximation when there were more than 50 degrees of freedom – e.g. `ChiSquareDistribution.of(51).getDistribution(51.0)` gave 0.5 rather than 0.526. It is now exact for any degrees of freedom.
 - `ChiSquareDistribution.getQuantile(double)` stopped when the probability was within 0.0001, which made it wrong in the tails – e.g. `ChiSquareDistribution.of(50).getQuantile(0.9999)` gave 133.9 rather than 96.0. For the probability 0 it returned infinity rather than 0.
 - `GaussianProcess` and `GaussianField` ordered the observations by value rather than by key, and only kept the first of several observations with equal values – so the distributions ignored the others. Also, `GaussianProcess.getValue()` returned the largest value rather than the one at the last key, and `setValue(double)` replaced the wrong observation.
+- `StationaryNormalProcess.simulate(int, int, double)` started each realisation with the variance the previous one ended with, rather than the current variance of the ARCH or GARCH model, and left the model changed. With a current variance of 0.74, and a long term variance of 0.1, the first step had the variance 0.1. There is a new method `ScedasticityModel.copy()` that a model with a state needs to implement.
 
 ## [58.2.0] – 2026-12-17
 

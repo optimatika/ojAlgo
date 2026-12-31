@@ -44,6 +44,10 @@ public final class Homoscedastic extends AbstractScedasticity {
     private double myMean = ZERO;
     private double myVariance = DEFAULT_VARIANCE;
 
+    public Homoscedastic copy() {
+        return Homoscedastic.newInstance(myMean, myVariance);
+    }
+
     public double getMean() {
         return myMean;
     }

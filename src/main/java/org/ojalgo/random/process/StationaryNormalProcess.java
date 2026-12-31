@@ -123,4 +123,11 @@ public final class StationaryNormalProcess extends SingleValueBasedProcess<Norma
         return stepSize * myScedasticityModel.getVariance();
     }
 
+    @Override
+    StationaryNormalProcess newRealisation() {
+        StationaryNormalProcess retVal = new StationaryNormalProcess(myScedasticityModel.copy());
+        retVal.setCurrentValue(this.getCurrentValue());
+        return retVal;
+    }
+
 }

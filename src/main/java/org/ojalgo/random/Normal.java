@@ -65,7 +65,7 @@ public class Normal extends AbstractContinuous {
     }
 
     public double getDistribution(final double value) {
-        return (ONE + ErrorFunction.erf((value - myLocation) / (myScale * SQRT_TWO))) / TWO;
+        return ErrorFunction.erfc((myLocation - value) / (myScale * SQRT_TWO)) / TWO;
     }
 
     public double getExpected() {
@@ -76,7 +76,7 @@ public class Normal extends AbstractContinuous {
 
         this.checkProbabilty(probability);
 
-        return (myScale * SQRT_TWO * ErrorFunction.erfi((TWO * probability) - ONE)) + myLocation;
+        return myLocation - (myScale * SQRT_TWO * ErrorFunction.erfci(TWO * probability));
     }
 
     @Override
