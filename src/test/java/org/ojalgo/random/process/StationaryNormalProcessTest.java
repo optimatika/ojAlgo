@@ -78,4 +78,44 @@ public class StationaryNormalProcessTest extends RandomProcessTests {
         StationaryNormalProcessTest.doTestSimulate(model, 0.01, 0.9);
     }
 
+    /**
+     * A model that can't be copied can be used for everything but to simulate, and that leaves it unchanged.
+     */
+    @Test
+    public void testSimulateWithoutCopy() {
+
+        ScedasticityModel model = new ScedasticityModel() {
+
+            private double myVariance = 1.0;
+
+            @Override
+            public double getMean() {
+                return 0.0;
+            }
+
+            @Override
+            public double getVariance() {
+                return myVariance;
+            }
+
+            @Override
+            public void initialise(final double mean, final double variance) {
+                myVariance = variance;
+            }
+
+            @Override
+            public void update(final double value) {
+                myVariance = 0.5 * (myVariance + (value * value));
+            }
+        };
+
+        StationaryNormalProcess process = StationaryNormalProcess.of(model);
+        process.setValue(3.0);
+
+        TestUtils.assertThrows(UnsupportedOperationException.class, () -> process.simulate(10, 5, 1.0));
+
+        TestUtils.assertEquals(3.0, process.getValue());
+        TestUtils.assertEquals(5.0, process.getDistribution(1.0).getVariance());
+    }
+
 }

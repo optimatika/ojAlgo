@@ -22,6 +22,7 @@
 package org.ojalgo.random;
 
 import static org.ojalgo.function.constant.PrimitiveMath.ONE;
+import static org.ojalgo.function.constant.PrimitiveMath.ZERO;
 
 import org.ojalgo.array.Array1D;
 import org.ojalgo.array.Array2D;
@@ -42,14 +43,16 @@ public final class Normal1D extends AbstractDistribution1D {
             tmpStdDev.set(ij, PrimitiveMath.SQRT.invoke(covariances.doubleValue(ij, ij)));
         }
 
-        double tmpCorrelation;
+        double tmpScale, tmpCorrelation;
         for (int j = 0; j < tmpDim; j++) {
 
             retVal.set(j, j, ONE);
 
             for (int i = j + 1; i < tmpDim; i++) {
 
-                tmpCorrelation = covariances.doubleValue(i, j) / (tmpStdDev.doubleValue(i) * tmpStdDev.doubleValue(j));
+                tmpScale = tmpStdDev.doubleValue(i) * tmpStdDev.doubleValue(j);
+                // A constant is not correlated with anything
+                tmpCorrelation = tmpScale == ZERO ? ZERO : covariances.doubleValue(i, j) / tmpScale;
 
                 retVal.set(i, j, tmpCorrelation);
                 retVal.set(j, i, tmpCorrelation);

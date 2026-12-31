@@ -17,6 +17,16 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 - `ErrorFunction.erfci(double)`, the inverse of the complementary error function.
 
+#### org.ojalgo.random
+
+- `ScedasticityModel.copy()`, implemented by `ARCH`, `GARCH` and `Homoscedastic`. `StationaryNormalProcess.simulate(int, int, double)` needs it. If you have your own implementation of `ScedasticityModel` you need to override it – the default throws an `UnsupportedOperationException`.
+
+### Changed
+
+#### org.ojalgo.random
+
+- `GaussianProcess.getDistribution(double)` returns the distribution at the last key plus the argument, which is how `RandomProcess` defines it. Previously the argument was the key itself. The same goes for `getExpected()`, `getVariance()`, `getStandardDeviation()` and the confidence quantiles, which are for 1.0 after the last key. Results are different unless the last key is 0. To get the distribution at specific keys use `getDistribution(Double...)`, which has not changed – with an array if there is only one key.
+
 ### Fixed
 
 #### org.ojalgo.function
@@ -33,11 +43,16 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 - `TDistribution.getQuantile(double)` never returned for probabilities less than 0.5, unless the degrees of freedom were 1, 2, 4 or infinite. Neither did `getLowerConfidenceQuantile(double)`, nor, about every other time, the generation of a random number.
 - `TDistribution.getQuantile(double)` stopped when the probability was within 0.0001, which made it wrong in the tails unless the degrees of freedom were 1, 2, 4 or infinite – e.g. `TDistribution.of(10).getQuantile(0.9999)` gave 5.970 rather than 5.694.
 - `TDistribution.getDistribution(double)` was wrong for values close to 0 with 6 or more degrees of freedom – e.g. `TDistribution.of(10).getDistribution(0.0)` gave 0.57 rather than 0.5.
+- `TDistribution.getDistribution(double)` lost its digits in the lower tail with 1 to 5 degrees of freedom – e.g. `TDistribution.of(5).getDistribution(-1E5)` gave -1.1e-16 rather than 9.5e-25. For infinite values it returned NaN with 2 to 5 degrees of freedom. `Cauchy.getDistribution(double)` was inaccurate in the lower tail in the same way.
+- `Cauchy.getQuantile(double)`, also used by `TDistribution` with 1 degree of freedom, was inaccurate for very small probabilities – e.g. `Cauchy.standard().getQuantile(1E-20)` gave -1.6e16 rather than -3.2e19. For the probabilities 0 and 1 it now returns negative and positive infinity.
 - `ChiSquareDistribution.getDistribution(double)` returned 0 rather than 1 for large values – e.g. `ChiSquareDistribution.of(1).getDistribution(80.0)`. For negative values it returned NaN or something other than 0 – e.g. `ChiSquareDistribution.of(4).getDistribution(-1.0)` gave 0.18. For positive infinity it returned NaN rather than 1.
 - `ChiSquareDistribution.of(int)` returned a normal approximation when there were more than 50 degrees of freedom – e.g. `ChiSquareDistribution.of(51).getDistribution(51.0)` gave 0.5 rather than 0.526. It is now exact for any degrees of freedom.
 - `ChiSquareDistribution.getQuantile(double)` stopped when the probability was within 0.0001, which made it wrong in the tails – e.g. `ChiSquareDistribution.of(50).getQuantile(0.9999)` gave 133.9 rather than 96.0. For the probability 0 it returned infinity rather than 0.
 - `GaussianProcess` and `GaussianField` ordered the observations by value rather than by key, and only kept the first of several observations with equal values – so the distributions ignored the others. Also, `GaussianProcess.getValue()` returned the largest value rather than the one at the last key, and `setValue(double)` replaced the wrong observation.
-- `StationaryNormalProcess.simulate(int, int, double)` started each realisation with the variance the previous one ended with, rather than the current variance of the ARCH or GARCH model, and left the model changed. With a current variance of 0.74, and a long term variance of 0.1, the first step had the variance 0.1. There is a new method `ScedasticityModel.copy()` that a model with a state needs to implement.
+- `GaussianProcess.step(double, double)` and `simulate(int, int, double)` drew the new value from the distribution at the key equal to the step size, rather than at the last key plus the step size. Starting from key 0, every step after the first repeated the first value, or was NaN.
+- `GaussianField` and `GaussianProcess` could return NaN, rather than 0, for the variance and standard deviation at a key with an observation.
+- `Normal1D.doubleValue()` returned NaN for other variables when one of them had zero variance.
+- `StationaryNormalProcess.simulate(int, int, double)` started each realisation with the variance the previous one ended with, rather than the current variance of the ARCH or GARCH model, and left the model changed. With a current variance of 0.74, and a long term variance of 0.1, the first step had the variance 0.1.
 
 ## [58.2.0] – 2026-12-17
 

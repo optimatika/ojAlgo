@@ -30,13 +30,15 @@ import org.ojalgo.series.primitive.PrimitiveSeries;
 public interface ScedasticityModel {
 
     /**
-     * A copy with the same parameters and current state. Updating the copy must not affect this instance, so
-     * any implementation with a state that {@link #update(double)} changes needs to override this method.
+     * A copy with the same parameters and current state. Updating the copy must not affect this instance. An
+     * implementation without a state that {@link #update(double)} changes may return itself.
+     * <p>
+     * Optional operation, required to simulate a {@link org.ojalgo.random.process.StationaryNormalProcess}.
      *
-     * @return By default this instance
+     * @throws UnsupportedOperationException By default
      */
     default ScedasticityModel copy() {
-        return this;
+        throw new UnsupportedOperationException(this.getClass().getName() + " does not implement copy()");
     }
 
     double getMean();

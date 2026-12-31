@@ -63,9 +63,16 @@ public final class GaussianProcess extends MultipleValuesBasedProcess<Normal> im
         myDelegate.calibrate();
     }
 
+    /**
+     * The distribution at the last key (the largest key with an observation) plus the evaluation point. To
+     * get the distribution at specific keys use {@link #getDistribution(Double...)}.
+     *
+     * @param evaluationPoint The distance from the last key
+     */
+    @Override
     public Normal getDistribution(final double evaluationPoint) {
 
-        Normal1D tmpVal = this.getDistribution(new Double[] { evaluationPoint });
+        Normal1D tmpVal = this.getDistribution(new Double[] { this.getLastKey() + evaluationPoint });
 
         double tmpLocation = tmpVal.getExpected().doubleValue(0);
         double tmpScale = tmpVal.getStandardDeviation().doubleValue(0);
@@ -73,14 +80,22 @@ public final class GaussianProcess extends MultipleValuesBasedProcess<Normal> im
         return new Normal(tmpLocation, tmpScale);
     }
 
+    /**
+     * The joint distribution at the given keys. For one key only, it has to be in an array – a single number
+     * as the argument calls {@link #getDistribution(double)}.
+     *
+     * @param evaluationPoint The keys, not relative to the last key
+     */
     public Normal1D getDistribution(final Double... evaluationPoint) {
         return myDelegate.getDistribution(false, evaluationPoint);
     }
 
+    @Override
     public double getValue() {
         return this.getCurrentValue();
     }
 
+    @Override
     public void setValue(final double newValue) {
         this.setCurrentValue(newValue);
     }
@@ -90,13 +105,17 @@ public final class GaussianProcess extends MultipleValuesBasedProcess<Normal> im
         return this.doStep(stepSize, standardGaussianInnovation);
     }
 
+    private double getLastKey() {
+        return this.getObservations().last().getKey().doubleValue();
+    }
+
     @Override
     double doStep(final double stepSize, final double normalisedRandomIncrement) {
 
         Normal distr = this.getDistribution(stepSize);
 
         double retVal = (normalisedRandomIncrement * distr.getStandardDeviation()) + distr.getExpected();
-        this.addObservation(this.getObservations().last().getKey() + stepSize, retVal);
+        this.addObservation(this.getLastKey() + stepSize, retVal);
         return retVal;
     }
 

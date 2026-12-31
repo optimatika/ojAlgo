@@ -70,19 +70,22 @@ public class TDistribution extends AbstractContinuous {
         }
 
         @Override
-        public double getDistribution(final double value) {
-            return HALF + (value / (TWO * Math.sqrt(TWO + (value * value))));
-        }
-
-        @Override
         public double getQuantile(final double probability) {
             double alpha = FOUR * probability * (ONE - probability);
             return TWO * (probability - HALF) * Math.sqrt(TWO / alpha);
         }
 
+        @Override
+        double calculateUpperTail(final double value) {
+            double root = Math.sqrt(TWO + (value * value));
+            return ONE / (root * (root + value));
+        }
+
     }
 
     static final class Degree3 extends TDistribution {
+
+        private static final double SQRT3 = SQRT.invoke(THREE);
 
         Degree3() {
             super(THREE);
@@ -94,9 +97,17 @@ public class TDistribution extends AbstractContinuous {
         }
 
         @Override
-        public double getDistribution(final double value) {
-            return HALF + ((ONE / PI) * (((ONE / SQRT.invoke(THREE)) * (value / (ONE + ((value * value) / THREE)))) + ATAN.invoke(value / SQRT.invoke(THREE))));
+        double calculateUpperTail(final double value) {
+
+            if (value > CLOSED_FORM_LIMIT) {
+                return super.calculateUpperTail(value);
+            }
+
+            double ratio = value / SQRT3;
+
+            return (Math.atan2(ONE, ratio) - (ratio / (ONE + (ratio * ratio)))) / PI;
         }
+
     }
 
     static final class Degree4 extends TDistribution {
@@ -111,17 +122,18 @@ public class TDistribution extends AbstractContinuous {
         }
 
         @Override
-        public double getDistribution(final double value) {
-            double x = ONE + ((value * value) / FOUR);
-            return HALF + (((THREE / EIGHT) * (value / SQRT.invoke(x))) * (ONE - (TWELFTH * ((value * value) / x))));
-        }
-
-        @Override
         public double getQuantile(final double probability) {
             double alpha = FOUR * probability * (ONE - probability);
             double sqrt = Math.sqrt(alpha);
             double q = Math.cos(THIRD * Math.acos(sqrt)) / sqrt;
             return Math.signum(probability - HALF) * TWO * Math.sqrt(q - ONE);
+        }
+
+        @Override
+        double calculateUpperTail(final double value) {
+            double root = Math.sqrt(FOUR + (value * value));
+            double part = FOUR / (root * (root + value));
+            return (part * part * (THREE - part)) / FOUR;
         }
 
     }
@@ -140,9 +152,16 @@ public class TDistribution extends AbstractContinuous {
         }
 
         @Override
-        public double getDistribution(final double value) {
-            double x = ONE + ((value * value) / FIVE);
-            return HALF + ((((value / (SQRT5 * x)) * (ONE + (TWO / (THREE * x)))) + ATAN.invoke(value / SQRT5)) / PI);
+        double calculateUpperTail(final double value) {
+
+            if (value > CLOSED_FORM_LIMIT) {
+                return super.calculateUpperTail(value);
+            }
+
+            double ratio = value / SQRT5;
+            double base = ONE + (ratio * ratio);
+
+            return (Math.atan2(ONE, ratio) - ((ratio / base) * (ONE + (TWO / (THREE * base))))) / PI;
         }
 
     }
@@ -177,23 +196,21 @@ public class TDistribution extends AbstractContinuous {
 
     }
 
+    /**
+     * The closed forms for 3 and 5 degrees of freedom are differences that lose accuracy as the value grows.
+     */
+    private static final double CLOSED_FORM_LIMIT = THREE;
+
     public static TDistribution of(final int degreesOfFreedom) {
-        switch (degreesOfFreedom) {
-            case 1:
-                return new Degree1();
-            case 2:
-                return new Degree2();
-            case 3:
-                return new Degree3();
-            case 4:
-                return new Degree4();
-            case 5:
-                return new Degree5();
-            case Integer.MAX_VALUE:
-                return new DegreeInfinity();
-            default:
-                return new TDistribution(degreesOfFreedom);
-        }
+        return switch (degreesOfFreedom) {
+            case 1                 -> new Degree1();
+            case 2                 -> new Degree2();
+            case 3                 -> new Degree3();
+            case 4                 -> new Degree4();
+            case 5                 -> new Degree5();
+            case Integer.MAX_VALUE -> new DegreeInfinity();
+            default                -> new TDistribution(degreesOfFreedom);
+        };
     }
 
     public static TDistribution ofInfinity() {
@@ -214,10 +231,12 @@ public class TDistribution extends AbstractContinuous {
                 / (Math.sqrt(myDegreesOfFreedom * PI) * GammaFunction.gamma(myDegreesOfFreedom / TWO));
     }
 
+    @Override
     public double getDensity(final double value) {
         return myConstant * Math.pow(ONE + ((value * value) / myDegreesOfFreedom), (NEG - myDegreesOfFreedom) / TWO);
     }
 
+    @Override
     public double getDistribution(final double value) {
 
         if (value >= ZERO) {
@@ -233,6 +252,7 @@ public class TDistribution extends AbstractContinuous {
         //                * HypergeometricFunction.hypergeometric(HALF, (myDegreesOfFreedom - ONE) / TWO, THREE / TWO, -(value * value) / myDegreesOfFreedom));
     }
 
+    @Override
     public double getExpected() {
         if (myDegreesOfFreedom > ONE) {
             return ZERO;
@@ -241,6 +261,7 @@ public class TDistribution extends AbstractContinuous {
         }
     }
 
+    @Override
     public double getQuantile(final double probability) {
 
         this.checkProbabilty(probability);
@@ -264,8 +285,8 @@ public class TDistribution extends AbstractContinuous {
     }
 
     /**
-     * Newton's method on the logarithms of the value and the probability. The upper tail is at most half of (1
-     * + x<sup>2</sup>/n)<sup>-n/2</sup>, so the search starts from a value that is too large, and it then
+     * Newton's method on the logarithms of the value and the probability. The upper tail is at most half of
+     * (1 + x<sup>2</sup>/n)<sup>-n/2</sup>, so the search starts from a value that is too large, and it then
      * decreases until it has converged. The slope is the value times the density, in a form that does not
      * underflow before the tail does.
      *
@@ -290,7 +311,7 @@ public class TDistribution extends AbstractContinuous {
      * @param value Not negative
      * @return P(>value)
      */
-    private double calculateUpperTail(final double value) {
+    double calculateUpperTail(final double value) {
 
         double x = myDegreesOfFreedom / ((value * value) + myDegreesOfFreedom);
 

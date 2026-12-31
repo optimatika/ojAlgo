@@ -51,20 +51,34 @@ public class Cauchy extends AbstractContinuous {
         myScale = scale;
     }
 
+    @Override
     public double getDensity(final double value) {
         return ONE / (PI * myScale * (ONE + Math.pow((value - myLocation) / myScale, TWO)));
     }
 
+    @Override
     public double getDistribution(final double value) {
-        return HALF + Math.atan((value - myLocation) / myScale) / PI;
+        return Math.atan2(myScale, myLocation - value) / PI;
     }
 
+    @Override
     public double getExpected() {
         return NaN;
     }
 
+    @Override
     public double getQuantile(final double probability) {
-        return myLocation + myScale * Math.tan(PI * (probability - HALF));
+
+        double standard;
+        if (probability < QUARTER) {
+            standard = NEG / Math.tan(PI * probability);
+        } else if (probability > THREE_QUARTERS) {
+            standard = ONE / Math.tan(PI * (ONE - probability));
+        } else {
+            standard = Math.tan(PI * (probability - HALF));
+        }
+
+        return myLocation + myScale * standard;
     }
 
     @Override

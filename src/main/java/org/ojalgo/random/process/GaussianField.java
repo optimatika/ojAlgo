@@ -39,6 +39,7 @@ import org.ojalgo.matrix.store.PhysicalStore;
 import org.ojalgo.matrix.store.PhysicalStore.Factory;
 import org.ojalgo.matrix.store.R064Store;
 import org.ojalgo.random.Normal1D;
+import org.ojalgo.type.context.NumberContext;
 import org.ojalgo.type.keyvalue.EntryPair;
 import org.ojalgo.type.keyvalue.EntryPair.KeyedPrimitive;
 
@@ -67,15 +68,18 @@ public final class GaussianField<K extends Comparable<? super K>> extends Random
 
     }
 
+    private static final NumberContext ACCURACY = NumberContext.of(14);
     private static final Factory<Double, R064Store> FACTORY = R064Store.FACTORY;
 
     private static <K extends Comparable<? super K>> Mean<K> mean() {
-        return new Mean<K>() {
+        return new Mean<>() {
 
+            @Override
             public void calibrate(final Collection<KeyedPrimitive<K>> observations) {
 
             }
 
+            @Override
             public double invoke(final K anArg) {
                 return ZERO;
             }
@@ -161,6 +165,16 @@ public final class GaussianField<K extends Comparable<? super K>> extends Random
             }
 
             tmpCovariances.fillMatching(tmpV.multiply(tmpD).multiply(tmpV.transpose()));
+
+        } else {
+
+            // Rounding can make a variance that should be zero negative, or very small
+            for (int ij = 0; ij < evaluationPoint.length; ij++) {
+                double variance = tmpCovariances.doubleValue(ij, ij);
+                if (variance < ZERO || ACCURACY.isSmall(tmpC11.doubleValue(ij, ij), variance)) {
+                    tmpCovariances.set(ij, ij, ZERO);
+                }
+            }
         }
 
         return new Normal1D(tmpLocations, tmpCovariances);
