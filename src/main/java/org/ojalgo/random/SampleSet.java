@@ -90,7 +90,7 @@ public final class SampleSet implements Access1D<Double> {
      * @return The sample set's variance
      */
     public static double calculateVariance(final double sumOfValues, final double sumOfSquaredValues, final int numberOfValues) {
-        return (numberOfValues * sumOfSquaredValues - sumOfValues * sumOfValues) / (numberOfValues * (numberOfValues - 1));
+        return (numberOfValues * sumOfSquaredValues - sumOfValues * sumOfValues) / (numberOfValues * (numberOfValues - 1.0));
     }
 
     /**
