@@ -78,7 +78,7 @@ public class SeriesInterpolator {
             }
 
             if (tmpIterKey.compareTo(tmpInputKey) != -1) {
-                if ((tmpUpperKey == null) || (tmpIterKey.compareTo(tmpInputKey) != -1)) {
+                if ((tmpUpperKey == null) || (tmpIterKey.compareTo(tmpUpperKey) == -1)) {
                     tmpUpperKey = tmpIterKey;
                 }
 

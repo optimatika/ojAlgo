@@ -83,6 +83,10 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 - `Quadruple` lost about 8 of its 32 digits when an operand was a `double`, or had been created from one with `valueOf(double)` – unless it was a small whole number. `valueOf(double)` also returned NaN for values larger than about 1E300.
 
+#### org.ojalgo.series
+
+- `SeriesInterpolator.getCombination(Comparable)` interpolated between the closest key below and the largest of all keys above, rather than the closest above – e.g. with the keys 1, 2, 5 and 10, and the values 1, 4, 25 and 100, the key 1.5 gave 6.5 rather than 2.5.
+
 ## [58.2.0] – 2026-12-17
 
 ### Added
