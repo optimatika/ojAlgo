@@ -90,25 +90,10 @@ public final class PolynomialR032 extends AbstractPolynomial<Double, PolynomialR
     @Override
     public PolynomialR032 multiply(final PolynomialFunction<Double> multiplicand) {
 
-        int leftDeg = this.degree();
-        int righDeg = multiplicand.degree();
+        double[] product = this.product(multiplicand);
 
-        int retSize = 1 + leftDeg + righDeg;
-
-        PolynomialR032 retVal = this.newInstance(retSize);
-        BasicArray<Double> coefficients = retVal.coefficients();
-
-        for (int l = 0; l <= leftDeg; l++) {
-
-            float left = this.floatValue(l);
-
-            for (int r = 0; r <= righDeg; r++) {
-
-                float right = multiplicand.floatValue(r);
-
-                coefficients.add(l + r, left * right);
-            }
-        }
+        PolynomialR032 retVal = this.newInstance(product.length);
+        retVal.coefficients().fillMatching(Access1D.wrap(product));
 
         return retVal;
     }

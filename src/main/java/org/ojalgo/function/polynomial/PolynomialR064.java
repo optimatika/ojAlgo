@@ -89,28 +89,7 @@ public final class PolynomialR064 extends AbstractPolynomial<Double, PolynomialR
 
     @Override
     public PolynomialR064 multiply(final PolynomialFunction<Double> multiplicand) {
-
-        int leftDeg = this.degree();
-        int righDeg = multiplicand.degree();
-
-        int retSize = 1 + leftDeg + righDeg;
-
-        PolynomialR064 retVal = this.newInstance(retSize);
-        BasicArray<Double> coefficients = retVal.coefficients();
-
-        for (int l = 0; l <= leftDeg; l++) {
-
-            double left = this.doubleValue(l);
-
-            for (int r = 0; r <= righDeg; r++) {
-
-                double right = multiplicand.doubleValue(r);
-
-                coefficients.add(l + r, left * right);
-            }
-        }
-
-        return retVal;
+        return PolynomialR064.wrap(this.product(multiplicand));
     }
 
     @Override

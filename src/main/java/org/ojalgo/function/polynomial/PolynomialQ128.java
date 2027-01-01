@@ -23,8 +23,6 @@ package org.ojalgo.function.polynomial;
 
 import org.ojalgo.array.ArrayQ128;
 import org.ojalgo.array.BasicArray;
-import org.ojalgo.matrix.decomposition.QR;
-import org.ojalgo.matrix.store.GenericStore;
 import org.ojalgo.scalar.RationalNumber;
 import org.ojalgo.structure.Access1D;
 
@@ -46,7 +44,12 @@ public final class PolynomialQ128 extends ScalarPolynomial<RationalNumber, Polyn
 
     @Override
     public void estimate(final Access1D<?> x, final Access1D<?> y) {
-        this.estimate(x, y, GenericStore.Q128, QR.Q128);
+
+        PolynomialR128 delegate = new PolynomialR128(this.size() - 1);
+
+        delegate.estimate(x, y);
+
+        this.set(delegate);
     }
 
     @Override

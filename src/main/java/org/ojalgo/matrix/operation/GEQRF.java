@@ -22,7 +22,9 @@
 package org.ojalgo.matrix.operation;
 
 import static java.lang.foreign.ValueLayout.*;
+import static org.ojalgo.function.constant.PrimitiveMath.MACHINE_EPSILON;
 import static org.ojalgo.function.constant.PrimitiveMath.ONE;
+import static org.ojalgo.function.constant.PrimitiveMath.TWO;
 import static org.ojalgo.function.constant.PrimitiveMath.ZERO;
 
 import java.lang.foreign.Arena;
@@ -160,6 +162,9 @@ public abstract class GEQRF implements LAPACK {
         /**
          * As {@link #generate(int, double[], int, int)}, for other number types. The first element after the
          * reflection is -norm times the phase of the k:th element.
+         * <p>
+         * For number types more precise than {@code double}, which are all real, the norm and tau are
+         * calculated with that precision.
          *
          * @return tau, or null when there is no reflector
          */
@@ -191,6 +196,27 @@ public abstract class GEQRF implements LAPACK {
             norm2 = Math.sqrt(norm2);
 
             Scalar<N> signum = scale.normalised();
+
+            if (scalar.epsilon() < MACHINE_EPSILON) {
+
+                Scalar<N> sum = scale.multiply(scale.get());
+                for (int i = k + 1; i < m; i++) {
+                    sum = sum.add(a[column + i].multiply(a[column + i]));
+                }
+
+                // A Newton step, from the square root in double precision, doubles the number of correct digits
+                N norm = sum.divide(norm2).add(norm2).divide(TWO).get();
+
+                a[column + k] = signum.negate().multiply(norm).multiply(normInf).get();
+                scale = scale.add(signum.multiply(norm).get());
+
+                for (int i = k + 1; i < m; i++) {
+                    a[column + i] = a[column + i].divide(scale.get()).get();
+                }
+
+                return scale.multiply(signum.get()).divide(norm).get();
+            }
+
             a[column + k] = signum.negate().multiply(norm2 * normInf).get();
             scale = scale.add(signum.multiply(norm2)).get();
 

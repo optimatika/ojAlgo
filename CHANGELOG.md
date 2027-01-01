@@ -23,6 +23,10 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 ### Changed
 
+#### org.ojalgo.function
+
+- `PolynomialR032` adds up the products in double precision when multiplying, and calculating powers, which makes the result more accurate when the degree is high.
+
 #### org.ojalgo.matrix
 
 - The pure Java implementations of `LU`, `Cholesky`, `SingularValue` and the symmetric `Eigenvalue`, for dense `double` matrices, are much faster for larger matrices. They now work with blocks of columns, rather than one column at a time. Compared to 58.2.0, on an Apple M5 Pro: `LU` is 2.4x faster at 200x200 and 6x at 1000x1000, `Cholesky` 2.2x and 8x, and inverting with `Cholesky` 2x and 7.7x. `SingularValue` is 2.5x faster at 500x500 and 4.2x at 2000x2000, and the symmetric `Eigenvalue` 3.5x and 10x. The results can differ from before in the last digits.
@@ -46,11 +50,15 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 - `GammaFunction.gamma(double)` returned infinity for arguments between about 142.4 and 171.6, where the result fits in a double – e.g. `gamma(150.0)` gave infinity rather than 3.8e260. That also made `BetaFunction.beta(double, double)`, and the regularized incomplete beta function, fail when a + b is in that range.
 - `GammaFunction.Incomplete.lower(double, double)` returned 0 rather than nearly `gamma(x)` when the limit was large, and was inaccurate before that, since it summed only the first 100 terms of a series – e.g. `Regularized.lower(0.5, 40.0)` gave 0.0 rather than 1.0. `Incomplete.upper(double, double)` and the regularized functions were wrong in the same way. The `int` variants were correct for limits up to about 700, but could return 0 or NaN for larger ones – e.g. `Incomplete.upper(171, 800.0)` gave 0.0 rather than 1.6e146, and `Regularized.lower(2, Double.POSITIVE_INFINITY)` gave NaN rather than 1.0.
 - `GammaFunction.Regularized.lower` and `upper` returned NaN when the first argument was larger than about 171, where `gamma` does not fit in a double – e.g. `Regularized.lower(200, 200.0)` gave NaN rather than 0.51. `Incomplete.lower` and `upper` could also return NaN or infinity there, when the result does fit – e.g. `Incomplete.upper(172, 500.0)` gave infinity rather than 3.6e244.
+- `PolynomialFunction.degree()` treated coefficients smaller than about 5e-17 as zero, so small leading ones were ignored when evaluating, adding, multiplying and negating polynomials – e.g. `1 + 1e-17x^2` was 1 rather than 1001 at x = 1e10.
+- `PolynomialQ128`, `PolynomialR128` and `PolynomialR256` estimated the coefficients in no more than double precision. `PolynomialR128` and `PolynomialR256` now get at least 27 correct digits in typical cases, and `PolynomialQ128` what fits in a `RationalNumber`. `PolynomialQ128` and `PolynomialR256` could also fail with an exception, when the x-values and the degree were large.
+- `PolynomialR256.estimate` on a new instance, where all coefficients are zero, estimated only the constant term – e.g. points on `1 + 2x` gave `3` rather than `1 + 2x`.
 - `PolynomialFunction.power(int)` used a discrete Fourier transform, in double precision, for powers of 5 and higher, which lost the smaller coefficients when they differ much in magnitude – e.g. the leading coefficient of `(x + 100)^8` was -3 rather than 1. `PolynomialQ128`, `PolynomialR128` and `PolynomialR256` lost their extra precision the same way.
 
 #### org.ojalgo.matrix
 
 - `Eigenvalue.R064.make(..)` without the hermitian flag: an instance used for a symmetric matrix, and then for another of the same size that isn't, treated that too as symmetric – e.g. the eigenvalues of `[[0, 2], [8, 0]]` were 8 and -8 rather than 4 and -4. Calling `decompose(..)` after `computeValuesOnly(..)`, with a matrix that is not symmetric, threw a `NullPointerException`. Only matrices small enough for `RawEigenvalue` were affected.
+- `QR.R128`, `Bidiagonal.R128`, `Tridiagonal.R128` and `Hessenberg.R128` were only accurate to double precision. That also made `QR.R128` and `SingularValue.R128` report too high a rank for rank deficient matrices, since the rank threshold assumes the precision of `Quadruple`. Solving with `SingularValue.R128` then gave huge, meaningless, solutions.
 - `SingularValue`: decomposing a matrix with NaN or infinite elements never returned. With a native library it could also fail, depending on the size. Now the singular values, and what is calculated from them, are NaN.
 - `SparseLU.factor(R064CSC, int[])` dropped values smaller than 1e-14 regardless of the scale of the matrix. If all the elements were very small the solutions were wrong, although `isSolvable()` returned true – e.g. scaling a matrix with elements up to 5 by 1e-13 gave a solution that was wrong in the first digit. The limit is now 1e-14 times the largest magnitude in the selected columns, but never more than 1e-14. `decompose` only drops exact zeros, and was not affected.
 
@@ -70,6 +78,10 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 - `GaussianField` and `GaussianProcess` could return NaN, rather than 0, for the variance and standard deviation at a key with an observation.
 - `Normal1D.doubleValue()` returned NaN for other variables when one of them had zero variance.
 - `StationaryNormalProcess.simulate(int, int, double)` started each realisation with the variance the previous one ended with, rather than the current variance of the ARCH or GARCH model, and left the model changed. With a current variance of 0.74, and a long term variance of 0.1, the first step had the variance 0.1.
+
+#### org.ojalgo.scalar
+
+- `Quadruple` lost about 8 of its 32 digits when an operand was a `double`, or had been created from one with `valueOf(double)` – unless it was a small whole number. `valueOf(double)` also returned NaN for values larger than about 1E300.
 
 ## [58.2.0] – 2026-12-17
 

@@ -21,6 +21,8 @@
  */
 package org.ojalgo.function.polynomial;
 
+import java.math.BigDecimal;
+
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.ojalgo.TestUtils;
@@ -76,6 +78,55 @@ public class PolynomialImplTest {
         }
     }
 
+    /**
+     * The least squares line is exactly 1.09 + 1.94x. The result should have the precision of the number
+     * type.
+     */
+    @Test
+    public void testEstimationAccuracy() {
+
+        Access1D<BigDecimal> x = Access1D.wrap(new BigDecimal[] { BigDecimal.ZERO, BigDecimal.ONE, new BigDecimal("2"), new BigDecimal("3") });
+        Access1D<BigDecimal> y = Access1D.wrap(new BigDecimal[] { new BigDecimal("1.1"), new BigDecimal("2.9"), new BigDecimal("5.2"), new BigDecimal("6.8") });
+
+        BigDecimal[] expected = { new BigDecimal("1.09"), new BigDecimal("1.94") };
+
+        PolynomialR128 quadruple = new PolynomialR128(1);
+        PolynomialR256 decimal = new PolynomialR256(1);
+        PolynomialQ128 rational = new PolynomialQ128(1);
+
+        quadruple.estimate(x, y);
+        decimal.estimate(x, y);
+        rational.estimate(x, y);
+
+        for (int i = 0; i < expected.length; i++) {
+            TestUtils.assertEquals(0D, quadruple.get(i).toBigDecimal().subtract(expected[i]).doubleValue(), 1E-29);
+            TestUtils.assertEquals(0D, decimal.get(i).subtract(expected[i]).doubleValue(), 1E-29);
+            TestUtils.assertEquals(0D, rational.get(i).toBigDecimal().subtract(expected[i]).doubleValue(), 1E-17);
+        }
+    }
+
+    /**
+     * The number of coefficients to estimate is given by the size, also when they are all zero to start with.
+     */
+    @Test
+    public void testEstimationR256() {
+
+        Access1D<?> x = Access1D.wrap(new double[] { -1D, 0D, 1D, 2D, 3D });
+        Access1D<?> y = Access1D.wrap(new double[] { 2D, 1D, 6D, 17D, 34D }); // 1 + 2x + 3x^2
+
+        PolynomialR256 polynomial = new PolynomialR256(2);
+
+        for (int i = 0; i < 2; i++) { // The second time there are coefficients already
+
+            polynomial.estimate(x, y);
+
+            TestUtils.assertEquals(3, polynomial.size());
+            TestUtils.assertEquals(1D, polynomial.doubleValue(0), 1E-12);
+            TestUtils.assertEquals(2D, polynomial.doubleValue(1), 1E-12);
+            TestUtils.assertEquals(3D, polynomial.doubleValue(2), 1E-12);
+        }
+    }
+
     @Test
     public void testEvaluation() {
 
@@ -99,6 +150,28 @@ public class PolynomialImplTest {
 
         for (double i = -100.0; i <= 100; i = i + 10.0) {
             TestUtils.assertEquals(5.0 + i + 10.0 * (i * i), tmpPoly.invoke(i), 1E-14 / PrimitiveMath.THREE);
+        }
+    }
+
+    /**
+     * The products should be added up in double precision, so that the error doesn't grow with the degree.
+     */
+    @Test
+    public void testMultiplyAccuracyR032() {
+
+        float[] coefficients = new float[1001];
+        double[] same = new double[1001];
+        for (int i = 0; i < coefficients.length; i++) {
+            coefficients[i] = 1F / (i + 1);
+            same[i] = coefficients[i];
+        }
+
+        PolynomialR032 actual = PolynomialR032.wrap(coefficients).power(2);
+        PolynomialR064 expected = PolynomialR064.wrap(same).power(2);
+
+        TestUtils.assertEquals(expected.size(), actual.size());
+        for (int i = 0; i < expected.size(); i++) {
+            TestUtils.assertEquals(expected.doubleValue(i), actual.doubleValue(i), 6.0E-8 * expected.doubleValue(i));
         }
     }
 
@@ -145,6 +218,25 @@ public class PolynomialImplTest {
         TestUtils.assertEquals(0, RationalNumber.of(1, 243).compareTo(rational.get(0)));
         TestUtils.assertEquals(0, RationalNumber.of(5, 81).compareTo(rational.get(1)));
         TestUtils.assertEquals(0, RationalNumber.of(5, 3).compareTo(rational.get(4)));
+    }
+
+    /**
+     * A small leading coefficient matters when the argument is large, and must not be treated as zero.
+     */
+    @Test
+    public void testSmallLeadingCoefficient() {
+
+        PolynomialR064 polynomial = PolynomialR064.wrap(1D, 0D, 1E-17);
+
+        TestUtils.assertEquals(2, polynomial.degree());
+        TestUtils.assertEquals(1001D, polynomial.invoke(1E10), 1E-10);
+        TestUtils.assertEquals(1001D, polynomial.negate().negate().invoke(1E10), 1E-10);
+        TestUtils.assertEquals(1002D, polynomial.add(PolynomialR064.ONE).invoke(1E10), 1E-10);
+        TestUtils.assertEquals(1001D, polynomial.multiply(PolynomialR064.ONE).invoke(1E10), 1E-10);
+
+        TestUtils.assertEquals(16, PolynomialR064.wrap(1D, 0.001).power(16).degree());
+
+        TestUtils.assertEquals(1, PolynomialR064.wrap(1D, 1D, 0D, 0D).degree());
     }
 
 }

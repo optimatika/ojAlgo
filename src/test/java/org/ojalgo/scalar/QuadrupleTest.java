@@ -33,6 +33,13 @@ public class QuadrupleTest extends ScalarTests {
 
     private static final NumberContext NC_EVAL = NumberContext.of(31);
 
+    private static void assertClose(final BigDecimal expected, final Quadruple actual) {
+
+        double error = MissingMath.divide(actual.toBigDecimal().subtract(expected), expected).doubleValue();
+
+        TestUtils.assertEquals(0D, error, 1E-30);
+    }
+
     static void doTestValueOfToBigDecimal(final BigDecimal value) {
 
         BigDecimal expected = NC_EVAL.enforce(value);
@@ -163,6 +170,31 @@ public class QuadrupleTest extends ScalarTests {
         actual = NC_EVAL.enforce(actual);
 
         TestUtils.assertTrue(actual.compareTo(expected) == 0);
+    }
+
+    /**
+     * An operand that is a double is exact, and the result should be as accurate as with any other operand.
+     */
+    @Test
+    public void testDoubleOperand() {
+
+        double operand = 0.1;
+        BigDecimal exact = new BigDecimal(operand);
+        BigDecimal pi = BigMath.PI;
+
+        Quadruple quadruple = Quadruple.valueOf(pi);
+        BigDecimal value = quadruple.toBigDecimal();
+
+        TestUtils.assertTrue(Quadruple.valueOf(exact).equals(Quadruple.valueOf(operand)));
+
+        QuadrupleTest.assertClose(value.add(exact), quadruple.add(operand));
+        QuadrupleTest.assertClose(value.subtract(exact), quadruple.subtract(operand));
+        QuadrupleTest.assertClose(value.multiply(exact), quadruple.multiply(operand));
+        QuadrupleTest.assertClose(MissingMath.divide(value, exact), quadruple.divide(operand));
+
+        QuadrupleTest.assertClose(value.multiply(exact), quadruple.multiply(Quadruple.valueOf(operand)));
+        QuadrupleTest.assertClose(MissingMath.divide(value, exact), quadruple.divide(Quadruple.valueOf(operand)));
+        QuadrupleTest.assertClose(MissingMath.divide(exact, value), Quadruple.valueOf(operand).divide(quadruple));
     }
 
     @Test
