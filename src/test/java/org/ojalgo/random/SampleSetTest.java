@@ -38,6 +38,16 @@ import org.ojalgo.random.SampleSet.CombineableSet;
 public class SampleSetTest extends RandomTests {
 
     @Test
+    public void testCalculateVarianceManyValues() {
+
+        // Equally many 0.0 and 1.0
+        int nbValues = 100_000;
+        double sum = nbValues / 2;
+
+        TestUtils.assertEquals(0.25 * nbValues / (nbValues - 1), SampleSet.calculateVariance(sum, sum, nbValues));
+    }
+
+    @Test
     public void testCollector() {
 
         double[] array = new double[] { 1, 2, 3, 4, 5 };

@@ -78,6 +78,8 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 - `GaussianField` and `GaussianProcess` could return NaN, rather than 0, for the variance and standard deviation at a key with an observation.
 - `Normal1D.doubleValue()` returned NaN for other variables when one of them had zero variance.
 - `StationaryNormalProcess.simulate(int, int, double)` started each realisation with the variance the previous one ended with, rather than the current variance of the ARCH or GARCH model, and left the model changed. With a current variance of 0.74, and a long term variance of 0.1, the first step had the variance 0.1.
+- `FrequencyMap.retainIf(..)` did not subtract the removed elements from the population size – e.g. after removing an element with frequency 1 of 10 in total, `populationSize()` was still 10, and the relative frequencies did not sum up to 1.
+- `SampleSet.calculateVariance(double, double, int)` overflowed for more than 46341 values – e.g. the variance of 50000 zeros and 50000 ones was 1.77 rather than 0.25.
 
 #### org.ojalgo.scalar
 

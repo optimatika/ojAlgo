@@ -191,7 +191,10 @@ public final class FrequencyMap<T> {
         for (Entry<T, LongAdder> entry : myMap.entrySet()) {
             T element = entry.getKey();
             if (!predicate.test(element, statistics, entry.getValue().longValue())) {
-                myMap.remove(element);
+                LongAdder removed = myMap.remove(element);
+                if (removed != null) {
+                    myPopulation.add(-removed.longValue());
+                }
             }
         }
     }
