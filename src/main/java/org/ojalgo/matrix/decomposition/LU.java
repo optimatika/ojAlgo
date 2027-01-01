@@ -75,7 +75,7 @@ public interface LU<N extends Comparable<N>> extends LDU<N>, MatrixDecomposition
 
     Factory<Double> R064 = typical -> {
 
-        if ((60 < typical.getColDim() || GETRF.isNative(typical.getRowDim(), typical.getColDim())) && typical.count() <= PlainArray.MAX_SIZE) {
+        if ((40 < typical.getColDim() || GETRF.isNative(typical.getRowDim(), typical.getColDim())) && typical.count() <= PlainArray.MAX_SIZE) {
             return new DenseLU.R064();
         } else {
             return new RawLU();

@@ -140,6 +140,7 @@ public interface MatrixOperation extends ArrayOperation {
         POTRS.THRESHOLD = Math.min(max, POTRS.THRESHOLD);
         RotateLeft.THRESHOLD = Math.min(max, RotateLeft.THRESHOLD);
         RotateRight.THRESHOLD = Math.min(max, RotateRight.THRESHOLD);
+        RotationBatch.THRESHOLD = Math.min(max, RotationBatch.THRESHOLD);
         SYTRD.THRESHOLD = Math.min(max, SYTRD.THRESHOLD);
         SubstituteBackwards.THRESHOLD = Math.min(max, SubstituteBackwards.THRESHOLD);
         SubstituteForwards.THRESHOLD = Math.min(max, SubstituteForwards.THRESHOLD);
@@ -174,6 +175,7 @@ public interface MatrixOperation extends ArrayOperation {
         POTRS.THRESHOLD = Math.max(min, POTRS.THRESHOLD);
         RotateLeft.THRESHOLD = Math.max(min, RotateLeft.THRESHOLD);
         RotateRight.THRESHOLD = Math.max(min, RotateRight.THRESHOLD);
+        RotationBatch.THRESHOLD = Math.max(min, RotationBatch.THRESHOLD);
         SYTRD.THRESHOLD = Math.max(min, SYTRD.THRESHOLD);
         SubstituteBackwards.THRESHOLD = Math.max(min, SubstituteBackwards.THRESHOLD);
         SubstituteForwards.THRESHOLD = Math.max(min, SubstituteForwards.THRESHOLD);

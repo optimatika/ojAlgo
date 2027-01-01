@@ -90,6 +90,12 @@ abstract class RawEigenvalue extends RawDecomposition implements Eigenvalue<Doub
         }
 
         @Override
+        public void reset() {
+            super.reset();
+            mySymmetric = null;
+        }
+
+        @Override
         protected boolean doDecompose(final double[][] data, final boolean valuesOnly) {
 
             if (this.isHermitian()) {
@@ -685,13 +691,15 @@ abstract class RawEigenvalue extends RawDecomposition implements Eigenvalue<Doub
         int n = data.length;
 
         if (d == null || n != d.length) {
-            if (valuesOnly) {
-                myTransposedV = null;
-            } else {
-                myTransposedV = new double[n][n];
-            }
             d = new double[n];
             e = new double[n];
+        }
+
+        // After a symmetric matrix it is the same array as data
+        if (valuesOnly) {
+            myTransposedV = null;
+        } else if (myTransposedV == null || myTransposedV == data || n != myTransposedV.length) {
+            myTransposedV = new double[n][n];
         }
 
         // Reduce to Hessenberg form.

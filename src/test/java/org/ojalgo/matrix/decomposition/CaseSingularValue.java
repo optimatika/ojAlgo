@@ -310,6 +310,38 @@ public class CaseSingularValue extends MatrixDecompositionTests {
     }
 
     /**
+     * A matrix with an element that is NaN or infinite: the singular values are NaN, and so are the inverse
+     * and the solution.
+     */
+    @Test
+    public void testNotFinite() {
+        for (double value : new double[] { Double.NaN, Double.POSITIVE_INFINITY }) {
+            for (double other : new double[] { 0.0, 1.0 }) {
+                for (int[] size : new int[][] { { 2, 2 }, { 5, 3 }, { 3, 5 }, { 20, 20 } }) {
+                    for (SingularValue<Double> decomp : MatrixDecompositionTests.getPrimitiveSingularValue()) {
+
+                        R064Store matrix = R064Store.FACTORY.make(size[0], size[1]);
+                        matrix.fillAll(other);
+                        matrix.set(1, 1, value);
+
+                        R064Store rhs = R064Store.FACTORY.make(size[0], 2);
+                        rhs.fillAll(1.0);
+
+                        TestUtils.assertTrue(decomp.computeValuesOnly(matrix));
+                        TestUtils.assertTrue(Double.isNaN(decomp.getSingularValues().doubleValue(0)));
+
+                        TestUtils.assertTrue(decomp.decompose(matrix));
+                        TestUtils.assertTrue(Double.isNaN(decomp.getSingularValues().doubleValue(0)));
+                        TestUtils.assertTrue(Double.isNaN(decomp.getSolution(rhs.columns(0).collect(R064Store.FACTORY)).doubleValue(0)));
+                        TestUtils.assertTrue(Double.isNaN(decomp.getSolution(rhs).doubleValue(0)));
+                        TestUtils.assertTrue(Double.isNaN(decomp.getInverse().doubleValue(0)));
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * https://stackoverflow.com/questions/56752647/huge-difference-between-svd-solution-output-of-commons-math3-and-ojalgo-librarie
      */
     @Test

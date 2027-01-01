@@ -62,7 +62,7 @@ public abstract class STEQR implements LAPACK {
         /**
          * sqrt(x<sup>2</sup>+y<sup>2</sup>), directly when both are within the safe range, otherwise scaled.
          */
-        private static double hypot(final double x, final double y) {
+        static double hypot(final double x, final double y) {
             double absX = Math.abs(x);
             double absY = Math.abs(y);
             if (absX > ROOT_SMALLEST && absX < ROOT_LARGEST && absY > ROOT_SMALLEST && absY < ROOT_LARGEST) {

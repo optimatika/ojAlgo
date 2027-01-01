@@ -23,6 +23,8 @@ package org.ojalgo.matrix.operation;
 
 import static org.ojalgo.function.constant.PrimitiveMath.*;
 
+import java.util.Arrays;
+
 import org.ojalgo.array.operation.ArrayOperation;
 import org.ojalgo.type.context.NumberContext;
 
@@ -61,7 +63,7 @@ public abstract class BDSQR implements LAPACK {
 
             for (int j = p - 2; j > k; j--) {
 
-                tmp = HYPOT.invoke(s[j], f);
+                tmp = STEQR.JVM.hypot(s[j], f);
                 cos = s[j] / tmp;
                 sin = f / tmp;
                 s[j] = tmp;
@@ -73,7 +75,7 @@ public abstract class BDSQR implements LAPACK {
                 e[j - 1] = cos * tmp;
             }
 
-            tmp = HYPOT.invoke(s[k], f);
+            tmp = STEQR.JVM.hypot(s[k], f);
             cos = s[k] / tmp;
             sin = f / tmp;
             s[k] = tmp;
@@ -90,7 +92,7 @@ public abstract class BDSQR implements LAPACK {
 
             for (int j = k; j < p; j++) {
 
-                tmp = HYPOT.invoke(s[j], f);
+                tmp = STEQR.JVM.hypot(s[j], f);
                 cos = s[j] / tmp;
                 sin = f / tmp;
                 s[j] = tmp;
@@ -136,7 +138,7 @@ public abstract class BDSQR implements LAPACK {
             // Chase zeros.
             for (int j = k; j < p - 1; j++) {
 
-                tmp = HYPOT.invoke(f, g);
+                tmp = STEQR.JVM.hypot(f, g);
                 cos = f / tmp;
                 sin = g / tmp;
 
@@ -151,7 +153,7 @@ public abstract class BDSQR implements LAPACK {
 
                 q2RotR.rotateColumns(j + 1, j, cos, sin);
 
-                tmp = HYPOT.invoke(f, g);
+                tmp = STEQR.JVM.hypot(f, g);
                 cos = f / tmp;
                 sin = g / tmp;
                 s[j] = tmp;
@@ -198,6 +200,12 @@ public abstract class BDSQR implements LAPACK {
          */
         static void invoke(final double[] s, final double[] e, final RotateColumns q1RotR, final RotateColumns q2RotR, final ExchangeColumns q1XchgCols,
                 final ExchangeColumns q2XchgCols, final NegateColumn q2NegCol) {
+
+            if (!(LASQ1.JVM.largest(s, e) <= Double.MAX_VALUE)) {
+                // The iteration would not converge
+                Arrays.fill(s, NaN);
+                return;
+            }
 
             int p = s.length;
             while (p > 0) {
@@ -287,6 +295,8 @@ public abstract class BDSQR implements LAPACK {
      * }</pre>
      *
      * The singular vectors for d[j] are column j of U and of V.
+     * <p>
+     * If B has elements that are not finite, then all the singular values are NaN, and nothing is reported.
      *
      * @param d          The diagonal of B, length n
      * @param e          The superdiagonal of B: e[i] = B(i,i+1) for i = 0, ..., n-2, and e[n-1] = 0

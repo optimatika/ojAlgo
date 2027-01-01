@@ -48,7 +48,7 @@ public class BLASLevel2Test {
     /**
      * m, n
      */
-    private static final int[][] SIZES = { { 1, 1 }, { 1, 7 }, { 7, 1 }, { 3, 5 }, { 17, 9 }, { 40, 33 } };
+    private static final int[][] SIZES = { { 1, 1 }, { 1, 7 }, { 7, 1 }, { 3, 5 }, { 17, 9 }, { 40, 33 }, { 64, 9 }, { 67, 30 } };
     /**
      * n, for TRSV
      */

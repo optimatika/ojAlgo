@@ -22,6 +22,7 @@
 package org.ojalgo.matrix.operation;
 
 import static java.lang.foreign.ValueLayout.*;
+import static org.ojalgo.function.constant.PrimitiveMath.HALF;
 import static org.ojalgo.function.constant.PrimitiveMath.ONE;
 import static org.ojalgo.function.constant.PrimitiveMath.ZERO;
 
@@ -31,11 +32,11 @@ import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
 
 import org.ojalgo.ProgrammingError;
-import org.ojalgo.array.operation.AXPY;
 import org.ojalgo.array.operation.ArrayOperation;
-import org.ojalgo.array.operation.DOT;
 import org.ojalgo.array.operation.NativeLibrary;
 import org.ojalgo.array.operation.SCAL;
+import org.ojalgo.concurrent.DivideAndConquer;
+import org.ojalgo.concurrent.Parallelism;
 
 /**
  * BLAS level 3 {@code ?syrk}: C := alpha*A*A<sup>T</sup> + beta*C or C := alpha*A<sup>T</sup>*A + beta*C,
@@ -49,8 +50,57 @@ public abstract class SYRK implements BLAS3 {
      * The pure Java implementation. Everything it calls is pure Java as well – the {@code JVM}
      * implementations of other operations, never their dispatching {@code invoke} methods (that may call
      * native code).
+     * <p>
+     * The triangle is updated 4 columns at a time by {@link GEMM}, in parallel when that is large, see
+     * {@link GEMM#THRESHOLD}.
      */
     static final class JVM {
+
+        private static final DivideAndConquer.Divider DIVIDER = Parallelism.CORES.newDivider();
+
+        /**
+         * The column that has the fraction {@code index / n} of the area of an n-by-n triangle to its left.
+         */
+        private static int column(final boolean upper, final int index, final int n) {
+            return upper ? GEMM.JVM.column(index, n) : n - GEMM.JVM.column(n - index, n);
+        }
+
+        /**
+         * The elements on and below, or above, the diagonal of the columns {@code first} to {@code limit - 1}
+         * of C. Requires alpha != 0 and k > 0.
+         */
+        private static void invokeColumns(final boolean upper, final boolean transpose, final int n, final int first, final int limit, final int k,
+                final double alpha, final double[] a, final int offsetA, final int lda, final double beta, final double[] c, final int offsetC, final int ldc) {
+
+            int rowA = transpose ? lda : 1;
+            double[] saved = new double[6];
+
+            for (int j = first; j < limit; j += 4) {
+
+                int nbColumns = Math.min(4, limit - j);
+                int firstRow = upper ? 0 : j;
+                int nbRows = upper ? j + nbColumns : n - j;
+                int diagonalC = offsetC + j + j * ldc;
+
+                // The block on the diagonal is computed in full, and its other triangle then restored
+                int outside = upper ? 1 : ldc;
+                int inside = upper ? ldc : 1;
+                for (int q = 1, s = 0; q < nbColumns; q++) {
+                    for (int p = 0; p < q; p++) {
+                        saved[s++] = c[diagonalC + q * outside + p * inside];
+                    }
+                }
+
+                GEMM.JVM.invokeColumns(transpose, !transpose, nbRows, 0, nbColumns, k, alpha, a, offsetA + firstRow * rowA, lda, a, offsetA + j * rowA, lda,
+                        beta, c, offsetC + firstRow + j * ldc, ldc);
+
+                for (int q = 1, s = 0; q < nbColumns; q++) {
+                    for (int p = 0; p < q; p++) {
+                        c[diagonalC + q * outside + p * inside] = saved[s++];
+                    }
+                }
+            }
+        }
 
         /**
          * The pure Java implementation of {@link SYRK#invoke}, without argument checks.
@@ -70,28 +120,13 @@ public abstract class SYRK implements BLAS3 {
                 return;
             }
 
-            if (!transpose) {
-                for (int j = 0; j < n; j++) {
-                    int colC = offsetC + j * ldc;
-                    int first = upper ? 0 : j;
-                    int limit = upper ? j + 1 : n;
-                    SCAL.scale(c, colC + first, colC + limit, beta);
-                    for (int l = 0; l < k; l++) {
-                        int colA = offsetA + l * lda;
-                        AXPY.JVM.invoke(limit - first, alpha * a[colA + j], a, colA + first, 1, c, colC + first, 1);
-                    }
-                }
+            int chunk = MatrixOperation.chunk(GEMM.THRESHOLD, HALF * n, k);
+
+            if (n > chunk) {
+                DIVIDER.threshold(chunk).divide(0, n, (first, limit) -> JVM.invokeColumns(upper, transpose, n, JVM.column(upper, first, n),
+                        JVM.column(upper, limit, n), k, alpha, a, offsetA, lda, beta, c, offsetC, ldc));
             } else {
-                for (int j = 0; j < n; j++) {
-                    int colAj = offsetA + j * lda;
-                    int colC = offsetC + j * ldc;
-                    int first = upper ? 0 : j;
-                    int limit = upper ? j + 1 : n;
-                    for (int i = first; i < limit; i++) {
-                        double temp = alpha * DOT.JVM.invoke(k, a, offsetA + i * lda, 1, a, colAj, 1);
-                        c[colC + i] = beta == ZERO ? temp : temp + beta * c[colC + i];
-                    }
-                }
+                JVM.invokeColumns(upper, transpose, n, 0, n, k, alpha, a, offsetA, lda, beta, c, offsetC, ldc);
             }
         }
 
@@ -183,10 +218,10 @@ public abstract class SYRK implements BLAS3 {
     /**
      * The native implementation is linked as a critical function, and passed the Java arrays in place. A
      * critical call blocks safepoints: garbage collection, in the whole JVM, waits until it returns. Long and
-     * compute-intensive calls – the number of multiply-adds larger than {@link #OFF_HEAP_THRESHOLD} and the
-     * smaller of n and k larger than this – are instead passed copies of the matrices in native memory, and
-     * the function is called without blocking safepoints. The copies then cost little compared to the call.
-     * Not measured yet – the values are GEMM's.
+     * compute-intensive calls – the number of multiply-adds, n*n*k/2, larger than {@link #OFF_HEAP_THRESHOLD}
+     * and the smaller of n and k larger than this – are instead passed copies of the matrices in native
+     * memory, and the function is called without blocking safepoints. The copies then cost little compared to
+     * the call. Not measured yet – the values are GEMM's.
      */
     static double OFF_HEAP_DIMENSION = 300;
     static double OFF_HEAP_THRESHOLD = 3E9;
@@ -237,7 +272,7 @@ public abstract class SYRK implements BLAS3 {
      * critically with the Java arrays in place, see {@link #OFF_HEAP_DIMENSION}.
      */
     static boolean isOffHeap(final double m, final double n, final double k) {
-        return m * n * k > OFF_HEAP_THRESHOLD && Math.min(m, Math.min(n, k)) > OFF_HEAP_DIMENSION;
+        return HALF * m * n * k > OFF_HEAP_THRESHOLD && Math.min(m, Math.min(n, k)) > OFF_HEAP_DIMENSION;
     }
 
 }

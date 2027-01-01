@@ -687,30 +687,7 @@ abstract class DenseLU<N extends Comparable<N>, M extends PhysicalStore<N>> exte
     int[] getInterchanges() {
 
         if (myInterchanges == null) {
-
-            int[] order = this.getPivotOrder();
-            int dim = order.length;
-
-            // The row at each position, and the position of each row, as the interchanges are made
-            int[] rows = new int[dim];
-            int[] positions = new int[dim];
-            for (int i = 0; i < dim; i++) {
-                rows[i] = i;
-                positions[i] = i;
-            }
-
-            int[] interchanges = new int[dim];
-            for (int i = 0; i < dim; i++) {
-                int other = positions[order[i]];
-                interchanges[i] = other + 1;
-                int displaced = rows[i];
-                rows[other] = displaced;
-                positions[displaced] = other;
-                rows[i] = order[i];
-                positions[order[i]] = i;
-            }
-
-            myInterchanges = interchanges;
+            myInterchanges = myPivot.getInterchanges();
         }
 
         return myInterchanges;

@@ -87,6 +87,11 @@ public class MultiplyNeither implements MatrixOperation {
      * Java, when the complexity is less than this.
      */
     private static final int ROWS_COMPLEXITY_TRANSPOSED = 10;
+    /**
+     * A matrix times its transpose is computed as a symmetric product, in Java, when it has more rows than
+     * this.
+     */
+    private static final int ROWS_SYMMETRIC = 8;
 
     public static void add(final double[][] product, final double[][] left, final double[][] right) {
 
@@ -1126,7 +1131,9 @@ public class MultiplyNeither implements MatrixOperation {
      * multi-threaded; with a transposed operand only products with 5 to 7 rows do, and with the left operand
      * transposed only when the complexity is less than {@link #ROWS_COMPLEXITY_TRANSPOSED}. Otherwise, when
      * the left operand is not transposed, the product is cleared once and accumulated into with beta 1, which
-     * is faster at small sizes than clearing column by column.
+     * is faster at small sizes than clearing column by column. That is not done when the right operand is the
+     * transpose of the left, and there are more than {@link #ROWS_SYMMETRIC} rows: with beta 0 {@link GEMM}
+     * computes only one triangle of the product.
      */
     static void fillMxN(final double[] product, final double[] left, final boolean transpL, final int complexity, final double[] right, final boolean transpR) {
 
@@ -1159,7 +1166,7 @@ public class MultiplyNeither implements MatrixOperation {
                 case 6  -> MultiplyNeither.fill6xN(product, left, sAi, sAc, complexity, right, sBc, sBj);
                 default -> MultiplyNeither.fill7xN(product, left, sAi, sAc, complexity, right, sBc, sBj);
             }
-        } else if (transpL) {
+        } else if (transpL || transpR && left == right && nbRows > ROWS_SYMMETRIC) {
             GEMM.JVM.invoke(transpL, transpR, nbRows, nbCols, complexity, PrimitiveMath.ONE, left, 0, lda, right, 0, ldb, PrimitiveMath.ZERO, product, 0,
                     nbRows);
         } else {

@@ -55,6 +55,11 @@ public abstract class GEMV implements BLAS2 {
         private static final DivideAndConquer.Divider DIVIDER = Parallelism.CORES.newDivider();
 
         /**
+         * The number of rows from which {@link #invokeT} has 2 accumulators for each column.
+         */
+        private static final int LONG_COLUMN = 64;
+
+        /**
          * y(index) := alpha*product + beta*y(index), where beta 0 means y(index) is not read.
          */
         private static void assign(final double[] y, final int index, final double alpha, final double product, final double beta) {
@@ -119,27 +124,80 @@ public abstract class GEMV implements BLAS2 {
 
         /**
          * y := alpha*A<sup>T</sup>*x + beta*y, for alpha != 0, as dot products of the columns of A with x.
-         * Each element of y is assigned once, so beta is applied then (beta 0 means y is not read). Short
-         * columns (m < 256) are done 4 at a time, sharing each load of x, with one accumulator each. Longer
-         * columns get one {@link DOT} each: then reading 4 columns at once costs more in cache than sharing x
-         * saves.
+         * Each element of y is assigned once, so beta is applied then (beta 0 means y is not read). The
+         * columns are done 4 at a time, sharing each load of x.
          */
-        private static void invokeT(final int m, final int n, final double alpha, final double[] a, final int offsetA, final int lda, final double[] x,
+        static void invokeT(final int m, final int n, final double alpha, final double[] a, final int offsetA, final int lda, final double[] x,
                 final int offsetX, final int incX, final double beta, final double[] y, final int offsetY, final int incY) {
 
             int jy = incY < 0 ? offsetY - (n - 1) * incY : offsetY;
 
-            if (incX != 1) {
-                for (int j = 0; j < n; j++, jy += incY) {
-                    JVM.assign(y, jy, alpha, DOT.JVM.invoke(m, a, offsetA + j * lda, 1, x, offsetX, incX), beta);
-                }
-                return;
+            int n4 = incX == 1 ? n - n % 4 : 0;
+
+            if (m < LONG_COLUMN) {
+                JVM.invokeTShort(m, n4, alpha, a, offsetA, lda, x, offsetX, beta, y, jy, incY);
+            } else {
+                JVM.invokeTLong(m, n4, alpha, a, offsetA, lda, x, offsetX, beta, y, jy, incY);
             }
 
-            int n4 = m < 256 ? n - n % 4 : 0;
+            jy += n4 * incY;
+            for (int j = n4; j < n; j++, jy += incY) {
+                JVM.assign(y, jy, alpha, DOT.JVM.invoke(m, a, offsetA + j * lda, 1, x, offsetX, incX), beta);
+            }
+        }
 
-            int j = 0;
-            for (; j < n4; j += 4, jy += 4 * incY) {
+        /**
+         * {@link #invokeT} for a multiple of 4 columns, with 2 accumulators for each of them. The first
+         * element of y is at {@code firstY}.
+         */
+        private static void invokeTLong(final int m, final int n, final double alpha, final double[] a, final int offsetA, final int lda, final double[] x,
+                final int offsetX, final double beta, final double[] y, final int firstY, final int incY) {
+
+            int m2 = m - m % 2;
+
+            for (int j = 0, jy = firstY; j < n; j += 4, jy += 4 * incY) {
+
+                int colA0 = offsetA + j * lda;
+                int colA1 = colA0 + lda;
+                int colA2 = colA1 + lda;
+                int colA3 = colA2 + lda;
+
+                double sum00 = ZERO, sum10 = ZERO, sum01 = ZERO, sum11 = ZERO, sum02 = ZERO, sum12 = ZERO, sum03 = ZERO, sum13 = ZERO;
+                for (int i = 0; i < m2; i += 2) {
+                    double x0 = x[offsetX + i];
+                    double x1 = x[offsetX + i + 1];
+                    sum00 = GEMM.JVM.fma(a[colA0 + i], x0, sum00);
+                    sum10 = GEMM.JVM.fma(a[colA0 + i + 1], x1, sum10);
+                    sum01 = GEMM.JVM.fma(a[colA1 + i], x0, sum01);
+                    sum11 = GEMM.JVM.fma(a[colA1 + i + 1], x1, sum11);
+                    sum02 = GEMM.JVM.fma(a[colA2 + i], x0, sum02);
+                    sum12 = GEMM.JVM.fma(a[colA2 + i + 1], x1, sum12);
+                    sum03 = GEMM.JVM.fma(a[colA3 + i], x0, sum03);
+                    sum13 = GEMM.JVM.fma(a[colA3 + i + 1], x1, sum13);
+                }
+                if (m2 < m) {
+                    double x0 = x[offsetX + m2];
+                    sum00 = GEMM.JVM.fma(a[colA0 + m2], x0, sum00);
+                    sum01 = GEMM.JVM.fma(a[colA1 + m2], x0, sum01);
+                    sum02 = GEMM.JVM.fma(a[colA2 + m2], x0, sum02);
+                    sum03 = GEMM.JVM.fma(a[colA3 + m2], x0, sum03);
+                }
+
+                JVM.assign(y, jy, alpha, sum00 + sum10, beta);
+                JVM.assign(y, jy + incY, alpha, sum01 + sum11, beta);
+                JVM.assign(y, jy + 2 * incY, alpha, sum02 + sum12, beta);
+                JVM.assign(y, jy + 3 * incY, alpha, sum03 + sum13, beta);
+            }
+        }
+
+        /**
+         * {@link #invokeT} for a multiple of 4 columns, with 1 accumulator for each of them. The first
+         * element of y is at {@code firstY}.
+         */
+        private static void invokeTShort(final int m, final int n, final double alpha, final double[] a, final int offsetA, final int lda, final double[] x,
+                final int offsetX, final double beta, final double[] y, final int firstY, final int incY) {
+
+            for (int j = 0, jy = firstY; j < n; j += 4, jy += 4 * incY) {
 
                 int colA0 = offsetA + j * lda;
                 int colA1 = colA0 + lda;
@@ -159,10 +217,6 @@ public abstract class GEMV implements BLAS2 {
                 JVM.assign(y, jy + incY, alpha, sum1, beta);
                 JVM.assign(y, jy + 2 * incY, alpha, sum2, beta);
                 JVM.assign(y, jy + 3 * incY, alpha, sum3, beta);
-            }
-
-            for (; j < n; j++, jy += incY) {
-                JVM.assign(y, jy, alpha, DOT.JVM.invoke(m, a, offsetA + j * lda, 1, x, offsetX, 1), beta);
             }
         }
 

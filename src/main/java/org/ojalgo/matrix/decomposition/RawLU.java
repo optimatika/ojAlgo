@@ -30,6 +30,7 @@ import org.ojalgo.RecoverableCondition;
 import org.ojalgo.array.operation.AXPY;
 import org.ojalgo.array.operation.SWAP;
 import org.ojalgo.function.aggregator.Aggregator;
+import org.ojalgo.matrix.operation.GETRS;
 import org.ojalgo.matrix.store.MatrixStore;
 import org.ojalgo.matrix.store.PhysicalStore;
 import org.ojalgo.matrix.store.R064Store;
@@ -410,6 +411,20 @@ final class RawLU extends RawDecomposition implements LU<Double> {
         return FletcherMatthews.update(myPivot, this.getInternalStore(), myColPivot, columnIndex, newColumn, this.getWorkerColumn(this.getRowDim()));
     }
 
+    private double[] copyColumnMajor(final int dim) {
+
+        double[][] data = this.getInternalData();
+
+        double[] retVal = new double[dim * dim];
+        for (int i = 0; i < dim; i++) {
+            double[] row = data[i];
+            for (int j = 0; j < dim; j++) {
+                retVal[i + j * dim] = row[j];
+            }
+        }
+        return retVal;
+    }
+
     private boolean doDecompose(final double[][] data, final boolean pivoting) {
 
         final int m = this.getRowDim();
@@ -462,7 +477,25 @@ final class RawLU extends RawDecomposition implements LU<Double> {
         return this.computed(true);
     }
 
+    /**
+     * Square matrices are inverted by {@link GETRS}, with a column-major copy of the body, when that is
+     * native.
+     */
     private MatrixStore<Double> doGetInverse(final PhysicalStore<Double> preallocated) {
+
+        int dim = this.getRowDim();
+
+        if (this.isSquare() && GETRS.isNativeIdentity(dim) && preallocated instanceof R064Store && preallocated.getRowDim() == dim
+                && preallocated.getColDim() == dim) {
+
+            GETRS.invokeIdentity(dim, this.copyColumnMajor(dim), 0, dim, myPivot.getInterchanges(), 0, ((R064Store) preallocated).data, 0, dim);
+
+            if (myColPivot != null) {
+                this.applyReverseOrder(myColPivot, preallocated);
+            }
+
+            return preallocated;
+        }
 
         if (myPivot.isModified()) {
             preallocated.fillAll(ZERO);

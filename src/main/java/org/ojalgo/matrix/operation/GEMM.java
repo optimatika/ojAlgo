@@ -22,6 +22,7 @@
 package org.ojalgo.matrix.operation;
 
 import static java.lang.foreign.ValueLayout.*;
+import static org.ojalgo.function.constant.PrimitiveMath.HALF;
 import static org.ojalgo.function.constant.PrimitiveMath.ONE;
 import static org.ojalgo.function.constant.PrimitiveMath.ZERO;
 
@@ -72,14 +73,23 @@ public abstract class GEMM implements BLAS3 {
         }
 
         /**
+         * The column that has the fraction {@code index / n} of the area of an n-by-n upper triangle to its
+         * left: n when index is n, otherwise rounded to a multiple of 4.
+         */
+        static int column(final int index, final int n) {
+            return index == n ? n : Math.min(n, 4 * (int) Math.round(Math.sqrt((double) index * n) / 4.0));
+        }
+
+        /**
          * C := alpha*op(A)*op(B) + beta*C with cache blocking: op(A) is split into blocks of
          * {@link GEMM#BLOCK_SIZE} rows and columns, and all columns of C are swept through each block before
          * the next, so the block is reused from cache instead of being read from memory again for each group
-         * of columns. The columns are split over threads within each block. Requires alpha != 0 and k > 0.
+         * of columns. The columns are split over threads within each block. With {@code upper} true, only the
+         * blocks of C that are on or above the diagonal are updated. Requires alpha != 0 and k > 0.
          */
-        private static void invokeBlocked(final boolean transposeA, final boolean transposeB, final int m, final int n, final int k, final double alpha,
-                final double[] a, final int offsetA, final int lda, final double[] b, final int offsetB, final int ldb, final double beta, final double[] c,
-                final int offsetC, final int ldc) {
+        private static void invokeBlocked(final boolean upper, final boolean transposeA, final boolean transposeB, final int m, final int n, final int k,
+                final double alpha, final double[] a, final int offsetA, final int lda, final double[] b, final int offsetB, final int ldb, final double beta,
+                final double[] c, final int offsetC, final int ldc) {
 
             int strideL = transposeB ? ldb : 1;
             int blockSize = BLOCK_SIZE;
@@ -95,15 +105,16 @@ public abstract class GEMM implements BLAS3 {
                     int blockM = Math.min(blockSize, m - i0);
                     int blockOffsetA = transposeA ? offsetA + l0 + i0 * lda : offsetA + i0 + l0 * lda;
                     int blockOffsetC = offsetC + i0;
+                    int firstColumn = upper ? i0 : 0;
 
                     int chunk = MatrixOperation.chunk(THRESHOLD, blockM, blockK);
 
-                    if (n > chunk) {
-                        DIVIDER.threshold(chunk).divide(0, n, (first, limit) -> JVM.invokeColumns(transposeA, transposeB, blockM, first, limit, blockK, alpha,
-                                a, blockOffsetA, lda, b, blockOffsetB, ldb, blockBeta, c, blockOffsetC, ldc));
+                    if (n - firstColumn > chunk) {
+                        DIVIDER.threshold(chunk).divide(firstColumn, n, (first, limit) -> JVM.invokeColumns(transposeA, transposeB, blockM, first, limit,
+                                blockK, alpha, a, blockOffsetA, lda, b, blockOffsetB, ldb, blockBeta, c, blockOffsetC, ldc));
                     } else {
-                        JVM.invokeColumns(transposeA, transposeB, blockM, 0, n, blockK, alpha, a, blockOffsetA, lda, b, blockOffsetB, ldb, blockBeta, c,
-                                blockOffsetC, ldc);
+                        JVM.invokeColumns(transposeA, transposeB, blockM, firstColumn, n, blockK, alpha, a, blockOffsetA, lda, b, blockOffsetB, ldb, blockBeta,
+                                c, blockOffsetC, ldc);
                     }
                 }
             }
@@ -317,7 +328,8 @@ public abstract class GEMM implements BLAS3 {
          * The pure Java implementation of {@link GEMM#invoke}, without argument checks. Multi-threaded,
          * splitting the columns of C, when m*n*k is larger than {@link GEMM#THRESHOLD} cubed. Cache blocked
          * when A is large, see {@link GEMM#BLOCK_THRESHOLD}. When C is a vector (m or n is 1) this is
-         * {@link GEMV}, and when k is 1 it is {@link GER}.
+         * {@link GEMV}, and when k is 1 it is {@link GER}. Only one triangle of A<sup>T</sup>*A and
+         * A*A<sup>T</sup> is computed.
          */
         static void invoke(final boolean transposeA, final boolean transposeB, final int m, final int n, final int k, final double alpha, final double[] a,
                 final int offsetA, final int lda, final double[] b, final int offsetB, final int ldb, final double beta, final double[] c, final int offsetC,
@@ -325,8 +337,10 @@ public abstract class GEMM implements BLAS3 {
 
             if (alpha != ZERO && k > 0 && (m == 1 || n == 1 || k == 1)) {
                 JVM.invokeDegenerate(transposeA, transposeB, m, n, k, alpha, a, offsetA, lda, b, offsetB, ldb, beta, c, offsetC, ldc);
+            } else if (alpha != ZERO && k > 0 && GEMM.isRankK(transposeA, transposeB, m, n, a, offsetA, lda, b, offsetB, ldb, beta)) {
+                JVM.invokeRankK(transposeA, n, k, alpha, a, offsetA, lda, c, offsetC, ldc);
             } else if (alpha != ZERO && m > BLOCK_THRESHOLD && k > BLOCK_THRESHOLD) {
-                JVM.invokeBlocked(transposeA, transposeB, m, n, k, alpha, a, offsetA, lda, b, offsetB, ldb, beta, c, offsetC, ldc);
+                JVM.invokeBlocked(false, transposeA, transposeB, m, n, k, alpha, a, offsetA, lda, b, offsetB, ldb, beta, c, offsetC, ldc);
             } else {
                 int threshold = MatrixOperation.chunk(THRESHOLD, m, k);
                 if (n > threshold) {
@@ -424,6 +438,51 @@ public abstract class GEMM implements BLAS3 {
         static void invokeNT(final int m, final int firstColumn, final int columnLimit, final int k, final double alpha, final double[] a, final int offsetA,
                 final int lda, final double[] b, final int offsetB, final int ldb, final double beta, final double[] c, final int offsetC, final int ldc) {
             JVM.invokeN(m, firstColumn, columnLimit, k, alpha, a, offsetA, lda, b, offsetB, ldb, 1, beta, c, offsetC, ldc);
+        }
+
+        /**
+         * C := alpha*A<sup>T</sup>*A (transpose) or C := alpha*A*A<sup>T</sup> (no transpose), where C is
+         * n-by-n. Computes the upper triangle, and fills the lower from it. The columns of C are split over
+         * threads in parts of equal area, see {@link #column(int, int)}. Requires alpha != 0 and k > 0.
+         */
+        static void invokeRankK(final boolean transpose, final int n, final int k, final double alpha, final double[] a, final int offsetA, final int lda,
+                final double[] c, final int offsetC, final int ldc) {
+
+            if (n > BLOCK_THRESHOLD && k > BLOCK_THRESHOLD) {
+                JVM.invokeBlocked(true, transpose, !transpose, n, n, k, alpha, a, offsetA, lda, a, offsetA, lda, ZERO, c, offsetC, ldc);
+            } else {
+                int chunk = MatrixOperation.chunk(THRESHOLD, HALF * n, k);
+                if (n > chunk) {
+                    DIVIDER.threshold(chunk).divide(0, n, (first, limit) -> JVM.invokeRankKColumns(transpose, JVM.column(first, n), JVM.column(limit, n), k,
+                            alpha, a, offsetA, lda, c, offsetC, ldc));
+                } else {
+                    JVM.invokeRankKColumns(transpose, 0, n, k, alpha, a, offsetA, lda, c, offsetC, ldc);
+                }
+            }
+
+            GEMM.fillLowerFromUpper(n, c, offsetC, ldc);
+        }
+
+        /**
+         * The upper triangle of the columns {@code firstColumn} (a multiple of 4) to {@code columnLimit - 1}
+         * of C, and also the elements just below the diagonal that are in the same 4x4 block. Requires alpha
+         * != 0 and k > 0. With A<sup>T</sup>*A, 1 to 3 leftover columns use {@link GEMV}.
+         */
+        static void invokeRankKColumns(final boolean transpose, final int firstColumn, final int columnLimit, final int k, final double alpha, final double[] a,
+                final int offsetA, final int lda, final double[] c, final int offsetC, final int ldc) {
+
+            int j = firstColumn;
+            for (; j + 3 < columnLimit; j += 4) {
+                JVM.invokeColumns(transpose, !transpose, j + 4, j, j + 4, k, alpha, a, offsetA, lda, a, offsetA, lda, ZERO, c, offsetC, ldc);
+            }
+
+            if (transpose) {
+                for (; j < columnLimit; j++) {
+                    GEMV.JVM.invokeT(k, columnLimit, alpha, a, offsetA, lda, a, offsetA + j * lda, 1, ZERO, c, offsetC + j * ldc, 1);
+                }
+            } else if (j < columnLimit) {
+                JVM.invokeColumns(false, true, columnLimit, j, columnLimit, k, alpha, a, offsetA, lda, a, offsetA, lda, ZERO, c, offsetC, ldc);
+            }
         }
 
         /**
@@ -716,6 +775,11 @@ public abstract class GEMM implements BLAS3 {
      */
     private static final int RANK_K_DIMENSION = 256;
     /**
+     * The native implementation is used for A<sup>T</sup>*A, with beta 0, only when n*n*k is larger than
+     * this. The Java implementation then computes only one triangle.
+     */
+    private static final double RANK_K_NATIVE_THRESHOLD = 32_000;
+    /**
      * The tile size (rows and columns) used to fill the lower triangle of C from the upper.
      */
     private static final int RANK_K_TILE = 16;
@@ -790,8 +854,11 @@ public abstract class GEMM implements BLAS3 {
             return;
         }
 
+        boolean smallRankK = transposeA && (double) n * n * k <= RANK_K_NATIVE_THRESHOLD
+                && GEMM.isRankK(transposeA, transposeB, m, n, a, offsetA, lda, b, offsetB, ldb, beta);
+
         // With alpha 0, A and B are not read and the Java implementation does what remains
-        if (alpha != ZERO && GEMM.isNative(m, n, k)) {
+        if (alpha != ZERO && !smallRankK && GEMM.isNative(m, n, k)) {
             if (GEMM.isSymmetricRankK(transposeA, transposeB, m, n, k, a, offsetA, lda, b, offsetB, ldb, beta, ldc)) {
                 // C := alpha*A^T*A (transposeA) or alpha*A*A^T – the upper triangle, then the lower from it
                 SYRK.invoke(true, transposeA, n, k, alpha, a, offsetA, lda, ZERO, c, offsetC, ldc);
@@ -821,10 +888,19 @@ public abstract class GEMM implements BLAS3 {
     }
 
     /**
+     * Whether this is C := alpha*A<sup>T</sup>*A or C := alpha*A*A<sup>T</sup>: B is the same matrix as A, in
+     * the same array, and beta is 0.
+     */
+    static boolean isRankK(final boolean transposeA, final boolean transposeB, final int m, final int n, final double[] a, final int offsetA, final int lda,
+            final double[] b, final int offsetB, final int ldb, final double beta) {
+        return transposeA != transposeB && b == a && offsetB == offsetA && ldb == lda && m == n && beta == ZERO;
+    }
+
+    /**
      * Whether to compute C := alpha*A<sup>T</sup>*A or C := alpha*A*A<sup>T</sup> natively with SYRK, and
      * fill the lower triangle of C from the upper, rather than with dgemm: B is the same matrix as A, in the
-     * same array, beta is 0, the call would be critical (not {@link #isOffHeap(double, double, double)}), n
-     * and k are at least {@link #RANK_K_DIMENSION}, and ldc is a multiple of {@link #RANK_K_ALIGNMENT}.
+     * same array, beta is 0, the call would be critical (not {@link SYRK#isOffHeap(double, double, double)}),
+     * n and k are at least {@link #RANK_K_DIMENSION}, and ldc is a multiple of {@link #RANK_K_ALIGNMENT}.
      * <p>
      * Accelerate's dgemm recognises A<sup>T</sup>*A and A*A<sup>T</sup> when it is passed the same memory as
      * A and B, and then computes them about twice as fast – but only half as fast when ldc is a multiple of
@@ -834,8 +910,8 @@ public abstract class GEMM implements BLAS3 {
      */
     static boolean isSymmetricRankK(final boolean transposeA, final boolean transposeB, final int m, final int n, final int k, final double[] a,
             final int offsetA, final int lda, final double[] b, final int offsetB, final int ldb, final double beta, final int ldc) {
-        return transposeA != transposeB && b == a && offsetB == offsetA && ldb == lda && m == n && beta == ZERO && ldc % RANK_K_ALIGNMENT == 0
-                && Math.min(n, k) >= RANK_K_DIMENSION && SYRK.isNative(n, n, k) && !GEMM.isOffHeap(m, n, k);
+        return GEMM.isRankK(transposeA, transposeB, m, n, a, offsetA, lda, b, offsetB, ldb, beta) && ldc % RANK_K_ALIGNMENT == 0
+                && Math.min(n, k) >= RANK_K_DIMENSION && SYRK.isNative(n, n, k) && !SYRK.isOffHeap(n, n, k);
     }
 
 }

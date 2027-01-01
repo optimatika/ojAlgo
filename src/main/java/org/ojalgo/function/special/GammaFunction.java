@@ -265,8 +265,9 @@ public abstract class GammaFunction {
         }
 
         /**
-         * {@code limit^x * exp(-limit) / gamma(x)} for large x, using Stirling's series for the gamma function,
-         * arranged so that nothing overflows, and so that there is no cancellation when the limit is close to x.
+         * {@code limit^x * exp(-limit) / gamma(x)} for large x, using Stirling's series for the gamma
+         * function, arranged so that nothing overflows, and so that there is no cancellation when the limit
+         * is close to x.
          *
          * @see "https://dlmf.nist.gov/5.11#E1"
          */
@@ -409,8 +410,8 @@ public abstract class GammaFunction {
     }
 
     /**
-     * The number of terms needed by the incomplete functions grows with the square root of x. With x larger than
-     * this the regularized functions use the normal approximation instead.
+     * The number of terms needed by the incomplete functions grows with the square root of x. With x larger
+     * than this the regularized functions use the normal approximation instead.
      */
     private static final double HUGE_ARGUMENT = 1E12;
     /**

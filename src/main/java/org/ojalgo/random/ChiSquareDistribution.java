@@ -100,8 +100,8 @@ public class ChiSquareDistribution extends AbstractContinuous {
     }
 
     /**
-     * Newton's method, starting from an approximation. Falls back to bisection when a step ends up outside the
-     * interval known to contain the quantile.
+     * Newton's method, starting from an approximation. Falls back to bisection when a step ends up outside
+     * the interval known to contain the quantile.
      */
     public double getQuantile(final double probability) {
 

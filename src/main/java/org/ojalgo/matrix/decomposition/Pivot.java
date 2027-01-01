@@ -202,6 +202,36 @@ final class Pivot {
         }
     }
 
+    /**
+     * The pivot order as a sequence of row interchanges, with 1-based row numbers, as LAPACK has it:
+     * interchanging row i with row interchanges[i], for i = 0, 1, ..., puts the rows in the pivot order.
+     */
+    int[] getInterchanges() {
+
+        int dim = myOrder.length;
+
+        // The row at each position, and the position of each row, as the interchanges are made
+        int[] rows = new int[dim];
+        int[] positions = new int[dim];
+        for (int i = 0; i < dim; i++) {
+            rows[i] = i;
+            positions[i] = i;
+        }
+
+        int[] interchanges = new int[dim];
+        for (int i = 0; i < dim; i++) {
+            int other = positions[myOrder[i]];
+            interchanges[i] = other + 1;
+            int displaced = rows[i];
+            rows[other] = displaced;
+            positions[displaced] = other;
+            rows[i] = myOrder[i];
+            positions[myOrder[i]] = i;
+        }
+
+        return interchanges;
+    }
+
     int[] getOrder() {
         return myOrder;
     }

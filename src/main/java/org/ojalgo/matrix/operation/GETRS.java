@@ -338,6 +338,56 @@ public abstract class GETRS implements LAPACK {
             }
         }
 
+        /**
+         * With B = I, that need not be set on entry. Critical, with the Java arrays in place, or off-heap,
+         * with a copy of A in native memory, when {@link GETRS#isOffHeapIdentity(int)}. Requires n > 0.
+         */
+        static void invokeIdentity(final int n, final double[] a, final int offsetA, final int lda, final int[] ipiv, final int offsetIpiv, final double[] b,
+                final int offsetB, final int ldb) {
+            if (GETRS.isOffHeapIdentity(n)) {
+                Native.invokeIdentityOffHeap(n, a, offsetA, lda, ipiv, offsetIpiv, b, offsetB, ldb);
+            } else {
+                for (int j = 0; j < n; j++) {
+                    int column = offsetB + j * ldb;
+                    Arrays.fill(b, column, column + n, ZERO);
+                    b[column + j] = ONE;
+                }
+                Native.invokeCritical(false, n, n, a, offsetA, lda, ipiv, offsetIpiv, b, offsetB, ldb);
+            }
+        }
+
+        /**
+         * Copies A and the pivots to native memory, creates the identity there, calls
+         * {@link #DGETRS_OFF_HEAP} and copies X back. Requires n > 0.
+         */
+        private static void invokeIdentityOffHeap(final int n, final double[] a, final int offsetA, final int lda, final int[] ipiv, final int offsetIpiv,
+                final double[] b, final int offsetB, final int ldb) {
+
+            try (Arena arena = Arena.ofConfined()) {
+
+                int copyLD = CBLAS.leadingDimensionOfCopy(n);
+
+                MemorySegment segmentA = CBLAS.copyOfMatrix(arena, a, offsetA, n, n, lda, copyLD);
+                MemorySegment segmentIPIV = arena.allocateFrom(JAVA_INT, MemorySegment.ofArray(ipiv), JAVA_INT, JAVA_INT.byteSize() * offsetIpiv, n);
+                MemorySegment segmentB = CBLAS.allocateMatrix(arena, n, n, copyLD);
+                for (int j = 0; j < n; j++) {
+                    segmentB.setAtIndex(JAVA_DOUBLE, j * (copyLD + 1L), ONE);
+                }
+                MemorySegment segmentN = arena.allocateFrom(JAVA_INT, n);
+                MemorySegment segmentLD = arena.allocateFrom(JAVA_INT, copyLD);
+
+                DGETRS_OFF_HEAP.invokeExact(arena.allocateFrom(JAVA_BYTE, Native.trans(false)), segmentN, segmentN, segmentA, segmentLD, segmentIPIV, segmentB,
+                        segmentLD, arena.allocate(JAVA_INT), 1L);
+
+                CBLAS.copyBackMatrix(segmentB, copyLD, b, offsetB, n, n, ldb);
+
+            } catch (RuntimeException | Error cause) {
+                throw cause;
+            } catch (Throwable cause) {
+                throw new ProgrammingError(cause);
+            }
+        }
+
     }
 
     /**
@@ -444,13 +494,8 @@ public abstract class GETRS implements LAPACK {
             return;
         }
 
-        if (n > COLUMNS_THRESHOLD && GETRS.isNative(n, n)) {
-            for (int j = 0; j < n; j++) {
-                int column = offsetB + j * ldb;
-                Arrays.fill(b, column, column + n, ZERO);
-                b[column + j] = ONE;
-            }
-            Native.invoke(false, n, n, a, offsetA, lda, ipiv, offsetIpiv, b, offsetB, ldb);
+        if (GETRS.isNativeIdentity(n)) {
+            Native.invokeIdentity(n, a, offsetA, lda, ipiv, offsetIpiv, b, offsetB, ldb);
         } else {
             JVM.invokeIdentity(n, a, offsetA, lda, ipiv, offsetIpiv, b, offsetB, ldb);
         }
@@ -505,11 +550,27 @@ public abstract class GETRS implements LAPACK {
     }
 
     /**
+     * Whether {@link #invokeIdentity(int, double[], int, int, int[], int, double[], int, int)} uses the
+     * native implementation.
+     */
+    public static boolean isNativeIdentity(final int n) {
+        return n > COLUMNS_THRESHOLD && GETRS.isNative(n, n);
+    }
+
+    /**
      * Whether to call the native implementation with copies of the matrices in native memory, rather than
      * critically with the Java arrays in place, see {@link #OFF_HEAP_DIMENSION}.
      */
     static boolean isOffHeap(final double n, final double nrhs) {
         return n * n * nrhs > OFF_HEAP_THRESHOLD && Math.min(n, nrhs) > OFF_HEAP_DIMENSION;
+    }
+
+    /**
+     * As {@link #isOffHeap(double, double)}, with B = I, and also whenever the matrices in native memory get
+     * a leading dimension other than n, see {@link CBLAS#leadingDimensionOfCopy(int)}.
+     */
+    static boolean isOffHeapIdentity(final int n) {
+        return GETRS.isOffHeap(n, n) || CBLAS.leadingDimensionOfCopy(n) != n;
     }
 
 }

@@ -32,10 +32,8 @@ import org.ojalgo.array.BasicArray;
 import org.ojalgo.function.BinaryFunction;
 import org.ojalgo.function.UnaryFunction;
 import org.ojalgo.matrix.operation.BDSQR;
-import org.ojalgo.matrix.operation.ExchangeColumns;
 import org.ojalgo.matrix.operation.GESDD;
-import org.ojalgo.matrix.operation.NegateColumn;
-import org.ojalgo.matrix.operation.RotateColumns;
+import org.ojalgo.matrix.operation.LASQ1;
 import org.ojalgo.matrix.operation.RotateRight;
 import org.ojalgo.matrix.store.DiagonalStore;
 import org.ojalgo.matrix.store.GenericStore;
@@ -266,7 +264,7 @@ abstract class DenseSingularValue<N extends Comparable<N>, M extends PhysicalSto
     /**
      * The number types other than double: the matrix (or its conjugate transpose, if it has fewer rows than
      * columns) is reduced to bidiagonal form by {@link DenseBidiagonal}, and the bidiagonal matrix
-     * diagonalised by {@link BDSQR}.
+     * diagonalised by {@link BDSQR}, or {@link LASQ1} when only the singular values are computed.
      */
     abstract static class Generic<N extends Scalar<N>> extends DenseSingularValue<N, GenericStore<N>> {
 
@@ -297,25 +295,22 @@ abstract class DenseSingularValue<N extends Comparable<N>, M extends PhysicalSto
             tmpBidiagonal.supplyMainDiagonalTo(values);
             tmpBidiagonal.supplySuperdiagonalTo(e);
 
-            boolean vectors = u != null;
+            if (u == null) {
+                LASQ1.invoke(values, e);
+                return 0;
+            }
 
-            GenericStore<N> tmpQ1 = vectors ? myBidiagonal.doGetLQ() : null;
-            GenericStore<N> tmpQ2 = vectors ? myBidiagonal.doGetRQ() : null;
+            GenericStore<N> tmpQ1 = myBidiagonal.doGetLQ();
+            GenericStore<N> tmpQ2 = myBidiagonal.doGetRQ();
 
             UnaryFunction<N> negate = this.function().negate();
 
-            RotateColumns q1RotR = tmpQ1 != null ? (low, high, cos, sin) -> RotateRight.invokeGeneric(tmpQ1, low, high, cos, sin) : RotateColumns.NULL;
-            RotateColumns q2RotR = tmpQ2 != null ? (low, high, cos, sin) -> RotateRight.invokeGeneric(tmpQ2, low, high, cos, sin) : RotateColumns.NULL;
-            ExchangeColumns q1XchgCols = tmpQ1 != null ? tmpQ1::exchangeColumns : ExchangeColumns.NULL;
-            ExchangeColumns q2XchgCols = tmpQ2 != null ? tmpQ2::exchangeColumns : ExchangeColumns.NULL;
-            NegateColumn q2NegCol = tmpQ2 != null ? col -> tmpQ2.modifyColumn(0L, col, negate) : NegateColumn.NULL;
+            BDSQR.invoke(values, e, (low, high, cos, sin) -> RotateRight.invokeGeneric(tmpQ1, low, high, cos, sin),
+                    (low, high, cos, sin) -> RotateRight.invokeGeneric(tmpQ2, low, high, cos, sin), tmpQ1::exchangeColumns, tmpQ2::exchangeColumns,
+                    col -> tmpQ2.modifyColumn(0L, col, negate));
 
-            BDSQR.invoke(values, e, q1RotR, q2RotR, q1XchgCols, q2XchgCols, q2NegCol);
-
-            if (vectors) {
-                u.fillMatching(transposed ? tmpQ2 : tmpQ1);
-                v.fillMatching(transposed ? tmpQ1 : tmpQ2);
-            }
+            u.fillMatching(transposed ? tmpQ2 : tmpQ1);
+            v.fillMatching(transposed ? tmpQ1 : tmpQ2);
 
             return 0;
         }
@@ -413,7 +408,8 @@ abstract class DenseSingularValue<N extends Comparable<N>, M extends PhysicalSto
             }
 
             double[] x = solution.data;
-            java.util.Arrays.fill(x, 0, n, ZERO);
+            // 0, or NaN if the singular values are NaN
+            java.util.Arrays.fill(x, 0, n, ZERO * values[0]);
             for (int j = 0; j < rank; j++) {
                 double factor = work[j];
                 for (int i = 0, ij = j * n; i < n; i++, ij++) {
@@ -474,7 +470,8 @@ abstract class DenseSingularValue<N extends Comparable<N>, M extends PhysicalSto
             work[i] = sum / s[i];
         }
 
-        java.util.Arrays.fill(arg, ZERO);
+        // 0, or NaN if the singular values are NaN
+        java.util.Arrays.fill(arg, ZERO * s[0]);
         for (int i = 0; i < rank; i++) {
             double wi = work[i];
             for (int j = 0; j < dim; j++) {
@@ -527,7 +524,8 @@ abstract class DenseSingularValue<N extends Comparable<N>, M extends PhysicalSto
             work[i] = sum / s[i];
         }
 
-        java.util.Arrays.fill(arg, ZERO);
+        // 0, or NaN if the singular values are NaN
+        java.util.Arrays.fill(arg, ZERO * s[0]);
         for (int i = 0; i < rank; i++) {
             double wi = work[i];
             for (int j = 0; j < dim; j++) {
@@ -578,7 +576,7 @@ abstract class DenseSingularValue<N extends Comparable<N>, M extends PhysicalSto
         }
         MatrixStore<N> mU = this.getU();
         MatrixStore<N> mV = this.getV();
-        if (mU == null || mV == null) {
+        if (mU == null || mV == null || Double.isNaN(s[0])) {
             return List.of(this);
         }
         int rank = this.getRank();

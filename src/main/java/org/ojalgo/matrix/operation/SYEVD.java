@@ -47,8 +47,8 @@ import org.ojalgo.scalar.Scalar;
  * Z is orthogonal, and the eigenvalues w are in ascending order. Only the lower triangle of A is read. The
  * native implementation is divide and conquer. The pure Java implementation reduces A to tridiagonal form
  * ({@link SYTRD}), forms Q ({@link ORGTR}) and diagonalises the tridiagonal matrix by the implicit QL method
- * ({@link STEQR}). For other number types A is Hermitian and Z unitary; there is only a pure Java
- * implementation for those.
+ * ({@link STEQR}), with the plane rotations collected and applied many at a time to Q. For other number types
+ * A is Hermitian and Z unitary; there is only a pure Java implementation for those.
  *
  * @see NativeLibrary
  */
@@ -130,7 +130,13 @@ public abstract class SYEVD implements LAPACK {
 
             if (vectors) {
                 ORGTR.JVM.invoke(n, a, offsetA, lda, tau, 0);
-                STEQR.JVM.invoke(d, e, (low, high, cos, sin) -> JVM.rotate(n, a, offsetA, lda, low, high, cos, sin));
+                if (n > BATCH_THRESHOLD) {
+                    RotationBatch rotations = new RotationBatch(n, n, a, offsetA, lda, false);
+                    STEQR.JVM.invoke(d, e, rotations);
+                    rotations.flush();
+                } else {
+                    STEQR.JVM.invoke(d, e, (low, high, cos, sin) -> JVM.rotate(n, a, offsetA, lda, low, high, cos, sin));
+                }
             } else {
                 STEQR.JVM.invoke(d, e, RotateColumns.NULL);
             }
@@ -319,15 +325,29 @@ public abstract class SYEVD implements LAPACK {
     }
 
     /**
+     * The Java implementation collects the plane rotations, and applies many at a time to the eigenvectors,
+     * when n is larger than this.
+     */
+    private static final int BATCH_THRESHOLD = 60;
+    /**
+     * The native implementation is not used when n is larger than this and the eigenvectors are computed: the
+     * pure Java implementation then is faster. Measured with Accelerate.
+     */
+    private static final int NATIVE_LIMIT = 3_000;
+    /**
+     * The native implementation is not used when n is larger than this and only the eigenvalues are computed:
+     * the pure Java implementation then is faster. Measured with Accelerate.
+     */
+    private static final int NATIVE_LIMIT_VALUES = 2_000;
+    /**
      * The native implementation is used, if there is one, when n*n*n is larger than this and the eigenvectors
      * are computed.
      */
     private static final double NATIVE_THRESHOLD = 750_000;
     /**
      * The native implementation is used, if there is one, when n*n*n is larger than this and only the
-     * eigenvalues are computed: from n = 152. Measured with Accelerate, the native implementation then is as
-     * fast as the other pure Java implementation, {@code RawEigenvalue}'s, and faster than the one here –
-     * about 2.5 times as fast as both at n = 500.
+     * eigenvalues are computed: from n = 152. Measured with Accelerate, the native implementation then is
+     * faster than the pure Java implementation – about 1.8 times as fast at n = 500.
      */
     private static final double NATIVE_THRESHOLD_VALUES = 3_500_000;
 
@@ -408,12 +428,12 @@ public abstract class SYEVD implements LAPACK {
     }
 
     /**
-     * Whether to use the native implementation: there is one, and n*n*n is larger than
-     * {@link #NATIVE_THRESHOLD} when the eigenvectors are computed, {@link #NATIVE_THRESHOLD_VALUES} when
-     * only the eigenvalues are.
+     * Whether to use the native implementation: there is one, n*n*n is larger than {@link #NATIVE_THRESHOLD},
+     * and n not larger than {@link #NATIVE_LIMIT}, when the eigenvectors are computed.
+     * {@link #NATIVE_THRESHOLD_VALUES} and {@link #NATIVE_LIMIT_VALUES} when only the eigenvalues are.
      */
     public static boolean isNative(final boolean vectors, final double n) {
-        return NATIVE && n * n * n > (vectors ? NATIVE_THRESHOLD : NATIVE_THRESHOLD_VALUES);
+        return NATIVE && n * n * n > (vectors ? NATIVE_THRESHOLD : NATIVE_THRESHOLD_VALUES) && n <= (vectors ? NATIVE_LIMIT : NATIVE_LIMIT_VALUES);
     }
 
 }

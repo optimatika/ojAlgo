@@ -55,11 +55,21 @@ public abstract class POTRS implements LAPACK {
      * Each column of B is solved for separately, with the two triangular systems solved by {@link TRSV}. The
      * columns are solved in parallel when that is large, see {@link POTRS#THRESHOLD}. With B = I, the
      * solution is symmetric: column j is solved for from row j on only (both triangular systems), and the
-     * rest copied from the rows of the columns before it.
+     * rest copied from the rows of the columns before it. Several columns are then solved for together, with
+     * {@link TRSM}.
      */
     static final class JVM {
 
         private static final DivideAndConquer.Divider DIVIDER = Parallelism.CORES.newDivider();
+
+        /**
+         * The column of the inverse that has the fraction {@code index / n} of the work to its left, when the
+         * work for column j is proportional to (n-j)*(n-j): n when index is n, otherwise rounded to a
+         * multiple of 4.
+         */
+        private static int column(final int index, final int n) {
+            return index == n ? n : Math.min(n, 4 * (int) Math.round(n * (ONE - Math.cbrt((double) (n - index) / n)) / 4.0));
+        }
 
         private static void solve(final boolean upper, final int n, final double[] a, final int offsetA, final int lda, final double[] b, final int offsetB,
                 final int ldb, final int first, final int limit) {
@@ -79,15 +89,23 @@ public abstract class POTRS implements LAPACK {
             }
         }
 
-        private static void solveIdentity(final boolean upper, final int n, final double[] a, final int offsetA, final int lda, final double[] b,
-                final int offsetB, final int ldb, final int first, final int limit) {
-            for (int j = first; j < limit; j++) {
-                int column = offsetB + j * ldb;
-                int trailing = offsetA + j + j * lda;
-                Arrays.fill(b, column, column + n, ZERO);
-                b[column + j] = ONE;
-                TRSV.JVM.invoke(upper, upper, false, n - j, a, trailing, lda, b, column + j, 1);
-                TRSV.JVM.invoke(upper, !upper, false, n - j, a, trailing, lda, b, column + j, 1);
+        /**
+         * The lower triangle of the columns first to limit (exclusive) of the inverse of L*L<sup>T</sup>,
+         * {@link POTRS#IDENTITY_COLUMNS} at a time: each set of columns is solved for from its first row on.
+         */
+        private static void solveIdentity(final int n, final double[] a, final int offsetA, final int lda, final double[] b, final int offsetB, final int ldb,
+                final int first, final int limit) {
+            for (int j = first; j < limit; j += IDENTITY_COLUMNS) {
+                int nbColumns = Math.min(IDENTITY_COLUMNS, limit - j);
+                int diagonalA = offsetA + j + j * lda;
+                int diagonalB = offsetB + j + j * ldb;
+                for (int k = 0; k < nbColumns; k++) {
+                    int column = diagonalB + k * ldb;
+                    Arrays.fill(b, column, column + n - j, ZERO);
+                    b[column + k] = ONE;
+                }
+                TRSM.JVM.solveLowerColumns(false, n - j, 0, nbColumns, a, diagonalA, lda, b, diagonalB, ldb);
+                TRSM.JVM.solveLowerTransposedColumns(n - j, 0, nbColumns, a, diagonalA, lda, b, diagonalB, ldb);
             }
         }
 
@@ -150,19 +168,32 @@ public abstract class POTRS implements LAPACK {
         static void invokeIdentity(final boolean upper, final int n, final double[] a, final int offsetA, final int lda, final double[] b, final int offsetB,
                 final int ldb) {
 
-            // Both systems are solved from the diagonal on: 1/3 of n*n multiply-adds per column, on average
-            int chunk = MatrixOperation.chunk(THRESHOLD, n * n / 3.0);
+            if (upper) {
+                double[] lower = new double[n * n];
+                for (int j = 0; j < n; j++) {
+                    for (int i = 0; i <= j; i++) {
+                        lower[j + i * n] = a[offsetA + i + j * lda];
+                    }
+                }
+                JVM.invokeIdentity(false, n, lower, 0, n, b, offsetB, ldb);
+                return;
+            }
+
+            // Both systems are solved from the diagonal on: 1/3 of n*n multiply-adds per column, on average,
+            // counted as half of that since several columns are solved for together
+            int chunk = MatrixOperation.chunk(THRESHOLD, n * (n / 6.0));
 
             if (n > chunk) {
 
-                DIVIDER.threshold(chunk).divide(0, n, (first, limit) -> JVM.solveIdentity(upper, n, a, offsetA, lda, b, offsetB, ldb, first, limit));
+                DIVIDER.threshold(chunk).divide(0, n,
+                        (first, limit) -> JVM.solveIdentity(n, a, offsetA, lda, b, offsetB, ldb, JVM.column(first, n), JVM.column(limit, n)));
 
             } else {
 
-                JVM.solveIdentity(upper, n, a, offsetA, lda, b, offsetB, ldb, 0, n);
+                JVM.solveIdentity(n, a, offsetA, lda, b, offsetB, ldb, 0, n);
             }
 
-            POTRS.copyLowerToUpper(n, b, offsetB, ldb);
+            POTRI.copyLowerToUpper(n, b, offsetB, ldb);
         }
 
         /**
@@ -280,9 +311,12 @@ public abstract class POTRS implements LAPACK {
      */
     private static final int COLUMNS_THRESHOLD = 3;
     /**
-     * Up to this order the pure Java inverse is calculated by {@link POTRI}: single-threaded, but with no
-     * right hand side to set up and every inner loop down a column, that is faster (1.5 times for n = 16).
-     * Above it, the columns of the inverse are solved for in parallel.
+     * The number of columns of the inverse that are solved for together.
+     */
+    private static final int IDENTITY_COLUMNS = 32;
+    /**
+     * Up to this order the pure Java inverse is calculated by {@link POTRI}. Above it, the columns of the
+     * inverse are solved for in parallel.
      */
     private static final int INVERT_THRESHOLD = 75;
     /**
@@ -371,7 +405,7 @@ public abstract class POTRS implements LAPACK {
      * factor, L or U, as returned by {@link POTRF}; it is not changed, and the other triangle is not
      * referenced. B need not be set on entry. X is exactly symmetric: one triangle is a copy of the other.
      * <p>
-     * Without native code, up to order {@link #INVERT_THRESHOLD}, the factor is copied to B and inverted
+     * With native code, or up to order {@link #INVERT_THRESHOLD}, the factor is copied to B and inverted
      * there by {@link POTRI}.
      *
      * @param upper A = U<sup>T</sup>*U if true, otherwise A = L*L<sup>T</sup>
@@ -388,15 +422,9 @@ public abstract class POTRS implements LAPACK {
             return;
         }
 
-        if (n > COLUMNS_THRESHOLD && POTRS.isNative(n, n)) {
-            for (int j = 0; j < n; j++) {
-                int column = offsetB + j * ldb;
-                Arrays.fill(b, column, column + n, ZERO);
-                b[column + j] = ONE;
-            }
-            Native.invoke(upper, n, n, a, offsetA, lda, b, offsetB, ldb);
-            POTRS.copyLowerToUpper(n, b, offsetB, ldb);
-        } else if (n > INVERT_THRESHOLD || !POTRS.invert(upper, n, a, offsetA, lda, b, offsetB, ldb)) {
+        boolean inverted = (n <= INVERT_THRESHOLD || POTRI.isNative(n)) && POTRS.invert(upper, n, a, offsetA, lda, b, offsetB, ldb);
+
+        if (!inverted) {
             JVM.invokeIdentity(upper, n, a, offsetA, lda, b, offsetB, ldb);
         }
     }
@@ -421,24 +449,6 @@ public abstract class POTRS implements LAPACK {
     }
 
     /**
-     * Copies the strictly lower triangle of the n-by-n matrix B to its upper triangle, in square blocks of
-     * {@link #MIRROR_BLOCK} rows and columns.
-     */
-    private static void copyLowerToUpper(final int n, final double[] b, final int offsetB, final int ldb) {
-        for (int jj = 0; jj < n; jj += MIRROR_BLOCK) {
-            int jLimit = Math.min(n, jj + MIRROR_BLOCK);
-            for (int ii = 0; ii <= jj; ii += MIRROR_BLOCK) {
-                int iLimit = Math.min(n, ii + MIRROR_BLOCK);
-                for (int j = jj; j < jLimit; j++) {
-                    for (int i = ii, limit = Math.min(iLimit, j); i < limit; i++) {
-                        b[offsetB + i + j * ldb] = b[offsetB + j + i * ldb];
-                    }
-                }
-            }
-        }
-    }
-
-    /**
      * Copies the conjugate of the strictly lower triangle of the n-by-n matrix B to its upper triangle, in
      * square blocks of {@link #MIRROR_BLOCK} rows and columns.
      */
@@ -457,26 +467,7 @@ public abstract class POTRS implements LAPACK {
     }
 
     /**
-     * Copies the strictly upper triangle of the n-by-n matrix B to its lower triangle, in square blocks of
-     * {@link #MIRROR_BLOCK} rows and columns.
-     */
-    private static void copyUpperToLower(final int n, final double[] b, final int offsetB, final int ldb) {
-        for (int jj = 0; jj < n; jj += MIRROR_BLOCK) {
-            int jLimit = Math.min(n, jj + MIRROR_BLOCK);
-            for (int ii = 0; ii <= jj; ii += MIRROR_BLOCK) {
-                int iLimit = Math.min(n, ii + MIRROR_BLOCK);
-                for (int j = jj; j < jLimit; j++) {
-                    for (int i = ii, limit = Math.min(iLimit, j); i < limit; i++) {
-                        b[offsetB + j + i * ldb] = b[offsetB + i + j * ldb];
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * The inverse of A written to B by {@link POTRI}: the factor's triangle copied to B, inverted there, and
-     * mirrored to the other triangle.
+     * The inverse of A written to B by {@link POTRI}: the factor's triangle copied to B, and inverted there.
      *
      * @return false if the factor has a zero on its diagonal – nothing is inverted then
      */
@@ -491,17 +482,7 @@ public abstract class POTRS implements LAPACK {
             }
         }
 
-        if (POTRI.invoke(upper, n, b, offsetB, ldb) != 0) {
-            return false;
-        }
-
-        if (upper) {
-            POTRS.copyUpperToLower(n, b, offsetB, ldb);
-        } else {
-            POTRS.copyLowerToUpper(n, b, offsetB, ldb);
-        }
-
-        return true;
+        return POTRI.invoke(upper, n, b, offsetB, ldb) == 0;
     }
 
     /**

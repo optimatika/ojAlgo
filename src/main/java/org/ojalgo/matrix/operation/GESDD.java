@@ -27,6 +27,7 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
+import java.util.Arrays;
 import java.util.Objects;
 
 import org.ojalgo.ProgrammingError;
@@ -45,8 +46,9 @@ import org.ojalgo.array.operation.NativeLibrary;
  * m-by-m and V n-by-n, both orthogonal. V is returned, not V<sup>T</sup> as by LAPACK's {@code ?gesdd}. The
  * native implementation is divide and conquer. The pure Java implementation reduces the matrix to bidiagonal
  * form ({@link GEBRD}), forms the orthogonal factors ({@link ORGQR}, {@link ORGBR}) and diagonalises the
- * bidiagonal matrix by the implicit QR method ({@link BDSQR}). Both decompose A<sup>T</sup> = V * diag(s) *
- * U<sup>T</sup> instead when m < n.
+ * bidiagonal matrix by the implicit QR method ({@link BDSQR}). For the singular values only, it is
+ * {@link GEBRD} and {@link LASQ1}. Both decompose A<sup>T</sup> = V * diag(s) * U<sup>T</sup> instead when m
+ * < n.
  *
  * @see NativeLibrary
  */
@@ -60,15 +62,32 @@ public abstract class GESDD implements LAPACK {
     static final class JVM {
 
         /**
-         * Exchanges columns i and j, rows 0 to rows-1, of A.
+         * Puts column {@code order[j]} in place of column j, for all j, in rows 0 to rows-1 of A.
          */
-        private static void exchange(final int rows, final double[] a, final int offsetA, final int lda, final int i, final int j) {
-            int colI = offsetA + i * lda;
-            int colJ = offsetA + j * lda;
-            for (int r = 0; r < rows; r++) {
-                double tmp = a[colI + r];
-                a[colI + r] = a[colJ + r];
-                a[colJ + r] = tmp;
+        private static void arrange(final int rows, final double[] a, final int offsetA, final int lda, final int[] order) {
+
+            double[] column = null;
+            boolean[] done = null;
+
+            for (int first = 0; first < order.length; first++) {
+
+                if (order[first] != first && (done == null || !done[first])) {
+
+                    if (done == null) {
+                        done = new boolean[order.length];
+                        column = new double[rows];
+                    }
+
+                    // One cycle of the permutation
+                    System.arraycopy(a, offsetA + first * lda, column, 0, rows);
+                    int j = first;
+                    for (; order[j] != first; j = order[j]) {
+                        System.arraycopy(a, offsetA + order[j] * lda, a, offsetA + j * lda, rows);
+                        done[j] = true;
+                    }
+                    System.arraycopy(column, 0, a, offsetA + j * lda, rows);
+                    done[j] = true;
+                }
             }
         }
 
@@ -121,13 +140,41 @@ public abstract class GESDD implements LAPACK {
 
                 ORGBR.JVM.generateP(n, a, offsetA, lda, taup, 0, v, offsetV, ldv);
 
-                BDSQR.JVM.invoke(d, e, (low, high, cos, sin) -> JVM.rotate(m, u, offsetU, ldu, low, high, cos, sin),
-                        (low, high, cos, sin) -> JVM.rotate(n, v, offsetV, ldv, low, high, cos, sin), (i, j) -> JVM.exchange(m, u, offsetU, ldu, i, j),
-                        (i, j) -> JVM.exchange(n, v, offsetV, ldv, i, j), j -> JVM.negate(n, v, offsetV, ldv, j));
+                // Once a singular value has converged, its columns are not rotated any more, only put in order
+                int[] order = new int[n];
+                boolean[] negative = new boolean[n];
+                for (int j = 0; j < n; j++) {
+                    order[j] = j;
+                }
+                ExchangeColumns exchange = (i, j) -> {
+                    int tmp = order[i];
+                    order[i] = order[j];
+                    order[j] = tmp;
+                };
+                NegateColumn negate = j -> negative[j] = true;
+
+                if (n > BATCH_THRESHOLD) {
+                    RotationBatch rotationsU = new RotationBatch(m, n, u, offsetU, ldu, true);
+                    RotationBatch rotationsV = new RotationBatch(n, n, v, offsetV, ldv, true);
+                    BDSQR.JVM.invoke(d, e, rotationsU, rotationsV, exchange, ExchangeColumns.NULL, negate);
+                    rotationsU.flush();
+                    rotationsV.flush();
+                } else {
+                    BDSQR.JVM.invoke(d, e, (low, high, cos, sin) -> JVM.rotate(m, u, offsetU, ldu, low, high, cos, sin),
+                            (low, high, cos, sin) -> JVM.rotate(n, v, offsetV, ldv, low, high, cos, sin), exchange, ExchangeColumns.NULL, negate);
+                }
+
+                for (int j = 0; j < n; j++) {
+                    if (negative[j]) {
+                        JVM.negate(n, v, offsetV, ldv, j);
+                    }
+                }
+                JVM.arrange(m, u, offsetU, ldu, order);
+                JVM.arrange(n, v, offsetV, ldv, order);
 
             } else {
 
-                BDSQR.JVM.invoke(d, e, RotateColumns.NULL, RotateColumns.NULL, ExchangeColumns.NULL, ExchangeColumns.NULL, NegateColumn.NULL);
+                LASQ1.JVM.invoke(d, e);
             }
 
             System.arraycopy(d, 0, s, offsetS, n);
@@ -219,9 +266,9 @@ public abstract class GESDD implements LAPACK {
 
             try (Arena arena = Arena.ofConfined()) {
 
-                int copyLDB = CBLAS.leadingDimensionOfCopy(rows);
-                int copyLDL = vectors ? CBLAS.leadingDimensionOfCopy(rows) : 1;
-                int copyLDRT = vectors ? CBLAS.leadingDimensionOfCopy(k) : 1;
+                int copyLDB = CBLAS.alignedLeadingDimension(rows);
+                int copyLDL = vectors ? CBLAS.alignedLeadingDimension(rows) : 1;
+                int copyLDRT = vectors ? CBLAS.alignedLeadingDimension(k) : 1;
 
                 MemorySegment segmentJobz = arena.allocateFrom(JAVA_BYTE, (byte) (vectors ? fullSize ? 'A' : 'S' : 'N'));
                 MemorySegment segmentM = arena.allocateFrom(JAVA_INT, rows);
@@ -270,17 +317,41 @@ public abstract class GESDD implements LAPACK {
     }
 
     /**
-     * The native implementation is used, if there is one, when m*n*min(m,n) is larger than this and the
-     * singular vectors are computed.
+     * The Java implementation collects the plane rotations, and applies many at a time to the singular
+     * vectors, when min(m,n) is larger than this.
      */
-    private static final double NATIVE_THRESHOLD = 400_000;
+    private static final int BATCH_THRESHOLD = 60;
     /**
-     * The native implementation is used, if there is one, when m*n*min(m,n) is larger than this and only the
+     * The native implementation is used, if there is one, when m*n*(m+n) is larger than this and the singular
+     * vectors are computed.
+     */
+    private static final double NATIVE_THRESHOLD = 1_600_000;
+    /**
+     * The native implementation is used, if there is one, when m*n*(m+n) is larger than this and only the
      * singular values are computed.
      */
-    private static final double NATIVE_THRESHOLD_VALUES = 5_000;
+    private static final double NATIVE_THRESHOLD_VALUES = 7_000_000;
 
     static final boolean NATIVE = NativeLibrary.isAvailable() && Native.DGESDD_OFF_HEAP != null;
+
+    private static void fillNaN(final int m, final int n, final double[] a, final int offsetA, final int lda) {
+        for (int j = 0; j < n; j++) {
+            int column = offsetA + j * lda;
+            Arrays.fill(a, column, column + m, Double.NaN);
+        }
+    }
+
+    private static boolean isFinite(final int m, final int n, final double[] a, final int offsetA, final int lda) {
+        double largest = 0.0;
+        for (int j = 0; j < n; j++) {
+            int column = offsetA + j * lda;
+            for (int i = 0; i < m; i++) {
+                // NaN if either is NaN
+                largest = Math.max(largest, Math.abs(a[column + i]));
+            }
+        }
+        return largest <= Double.MAX_VALUE;
+    }
 
     /**
      * {@code dgesdd} with JOBZ = 'S' (economy size), 'A' (full size) or 'N' (the singular values only), and V
@@ -289,7 +360,8 @@ public abstract class GESDD implements LAPACK {
      * A, U and V are column-major, each stored in its array from an offset with a leading dimension. The
      * singular values s(i), i = 1, ..., min(m,n), in descending order, are stored in
      * {@code s[offsetS + i - 1]}. A is destroyed. With the singular values only, U and V are not referenced
-     * (and may be null).
+     * (and may be null). If A has elements that are not finite, then the singular values, and U and V, are
+     * NaN.
      *
      * @param vectors  The singular vectors are computed if true, otherwise the singular values only
      * @param fullSize U is m-by-m and V n-by-n if true, otherwise m-by-min(m,n) and n-by-min(m,n)
@@ -310,6 +382,15 @@ public abstract class GESDD implements LAPACK {
             return 0;
         }
 
+        if (!GESDD.isFinite(m, n, a, offsetA, lda)) {
+            GESDD.fillNaN(Math.min(m, n), 1, s, offsetS, 1);
+            if (vectors) {
+                GESDD.fillNaN(m, fullSize ? m : Math.min(m, n), u, offsetU, ldu);
+                GESDD.fillNaN(n, fullSize ? n : Math.min(m, n), v, offsetV, ldv);
+            }
+            return 0;
+        }
+
         if (GESDD.isNative(vectors, m, n)) {
             return Native.invoke(vectors, fullSize, m, n, a, offsetA, lda, s, offsetS, u, offsetU, ldu, v, offsetV, ldv);
         } else {
@@ -318,12 +399,12 @@ public abstract class GESDD implements LAPACK {
     }
 
     /**
-     * Whether to use the native implementation: there is one, and m*n*min(m,n) is larger than
+     * Whether to use the native implementation: there is one, and m*n*(m+n) is larger than
      * {@link #NATIVE_THRESHOLD} when the singular vectors are computed, {@link #NATIVE_THRESHOLD_VALUES} when
      * only the singular values are.
      */
     public static boolean isNative(final boolean vectors, final double m, final double n) {
-        return NATIVE && m * n * Math.min(m, n) > (vectors ? NATIVE_THRESHOLD : NATIVE_THRESHOLD_VALUES);
+        return NATIVE && m * n * (m + n) > (vectors ? NATIVE_THRESHOLD : NATIVE_THRESHOLD_VALUES);
     }
 
 }

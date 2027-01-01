@@ -390,7 +390,7 @@ public interface Eigenvalue<N extends Comparable<N>> extends MatrixDecomposition
 
         @Override
         public Eigenvalue<Double> make(final Structure2D typical) {
-            if ((8192L < typical.countColumns() || SYEVD.isNative(true, typical.countColumns())) && typical.count() <= PlainArray.MAX_SIZE) {
+            if ((100L < typical.countColumns() || SYEVD.isNative(true, typical.countColumns())) && typical.count() <= PlainArray.MAX_SIZE) {
                 return new DynamicEvD.R064();
             } else {
                 return new RawEigenvalue.Dynamic();
@@ -412,10 +412,9 @@ public interface Eigenvalue<N extends Comparable<N>> extends MatrixDecomposition
         }
 
         /**
-         * For only the eigenvalues of a symmetric matrix, {@link HermitianEvD} (SYEVD) is chosen only when it
-         * calls native code for that, which it does from a larger size than with the eigenvectors. Between
-         * those sizes, {@link RawEigenvalue} computes the eigenvalues faster than SYEVD's pure Java
-         * implementation.
+         * For only the eigenvalues of a symmetric matrix, {@link HermitianEvD} (SYEVD) is chosen from a
+         * larger size than with the eigenvectors. Between those sizes {@link RawEigenvalue} computes the
+         * eigenvalues faster.
          */
         @Override
         public Eigenvalue<Double> makeValuesOnly(final Structure2D typical, final boolean hermitian) {
@@ -427,7 +426,8 @@ public interface Eigenvalue<N extends Comparable<N>> extends MatrixDecomposition
          */
         private Eigenvalue<Double> make(final Structure2D typical, final boolean hermitian, final boolean vectors) {
             if (hermitian) {
-                if ((8192L < typical.countColumns() || SYEVD.isNative(vectors, typical.countColumns())) && typical.count() <= PlainArray.MAX_SIZE) {
+                long switchSize = vectors ? 70L : 175L;
+                if ((switchSize < typical.countColumns() || SYEVD.isNative(vectors, typical.countColumns())) && typical.count() <= PlainArray.MAX_SIZE) {
                     return new HermitianEvD.R064();
                 } else {
                     return new RawEigenvalue.Symmetric();

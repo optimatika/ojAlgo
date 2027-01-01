@@ -71,6 +71,7 @@ public class BLASLevel3Test {
             POTRS.OFF_HEAP_THRESHOLD = values[15];
             TRTRS.OFF_HEAP_DIMENSION = values[16];
             TRTRS.OFF_HEAP_THRESHOLD = values[17];
+            POTRF.OFF_HEAP_THRESHOLD = values[18];
         }
 
         static OffHeapLimits of(final Implementation implementation) {
@@ -83,7 +84,7 @@ public class BLASLevel3Test {
             saved = new double[] { GEMM.OFF_HEAP_DIMENSION, GEMM.OFF_HEAP_THRESHOLD, SYMM.OFF_HEAP_DIMENSION, SYMM.OFF_HEAP_THRESHOLD, SYRK.OFF_HEAP_DIMENSION,
                     SYRK.OFF_HEAP_THRESHOLD, SYR2K.OFF_HEAP_DIMENSION, SYR2K.OFF_HEAP_THRESHOLD, TRMM.OFF_HEAP_DIMENSION, TRMM.OFF_HEAP_THRESHOLD,
                     TRSM.OFF_HEAP_DIMENSION, TRSM.OFF_HEAP_THRESHOLD, GETRS.OFF_HEAP_DIMENSION, GETRS.OFF_HEAP_THRESHOLD, POTRS.OFF_HEAP_DIMENSION,
-                    POTRS.OFF_HEAP_THRESHOLD, TRTRS.OFF_HEAP_DIMENSION, TRTRS.OFF_HEAP_THRESHOLD };
+                    POTRS.OFF_HEAP_THRESHOLD, TRTRS.OFF_HEAP_DIMENSION, TRTRS.OFF_HEAP_THRESHOLD, POTRF.OFF_HEAP_THRESHOLD };
             if (implementation == Implementation.NATIVE || implementation == Implementation.OFF_HEAP) {
                 double[] limits = new double[saved.length];
                 Arrays.fill(limits, implementation == Implementation.OFF_HEAP ? 0.0 : Double.POSITIVE_INFINITY);
@@ -644,6 +645,10 @@ public class BLASLevel3Test {
                 }
             }
 
+            for (boolean transposeA : BOOLEANS) {
+                BLASLevel3Test.doTestGEMMSameMatrix(transposeA, !transposeA, 70, 66, 75, 2, 73, 1);
+            }
+
         } finally {
             GEMM.BLOCK_SIZE = blockSize;
             GEMM.BLOCK_THRESHOLD = blockThreshold;
@@ -676,6 +681,12 @@ public class BLASLevel3Test {
                 }
             }
 
+            for (int n : new int[] { 9, 16, 31, 70 }) {
+                for (boolean transposeA : BOOLEANS) {
+                    BLASLevel3Test.doTestGEMMSameMatrix(transposeA, !transposeA, n, 41, 75, 2, 73, 1);
+                }
+            }
+
         } finally {
             GEMM.THRESHOLD = threshold;
         }
@@ -683,9 +694,10 @@ public class BLASLevel3Test {
 
     /**
      * B the same matrix as A, in the same array: A<sup>T</sup>*A and A*A<sup>T</sup>, and A*A and
-     * A<sup>T</sup>*A<sup>T</sup> for a square A. Natively, off-heap, A is copied once and passed as both A
-     * and B. Dispatched, with beta 0 and ldc a multiple of 128, A<sup>T</sup>*A and A*A<sup>T</sup> are
-     * computed with SYRK and the lower triangle filled from the upper, see
+     * A<sup>T</sup>*A<sup>T</sup> for a square A. In Java, with beta 0, only one triangle of A<sup>T</sup>*A
+     * and A*A<sup>T</sup> is computed. Natively, off-heap, A is copied once and passed as both A and B.
+     * Dispatched, with beta 0 and ldc a multiple of 128, A<sup>T</sup>*A and A*A<sup>T</sup> are computed
+     * with SYRK and the lower triangle filled from the upper, see
      * {@link GEMM#isSymmetricRankK(boolean, boolean, int, int, int, double[], int, int, double[], int, int, double, int)}.
      */
     @Test
@@ -704,7 +716,8 @@ public class BLASLevel3Test {
         TestUtils.assertFalse(GEMM.isSymmetricRankK(true, false, 128, 128, 128, dummy, 0, 128, dummy, 0, 128, 0.0, 128));
 
         // n, k, lda, offsetA, ldc, offsetC – A^T*A and A*A^T, C n-by-n
-        int[][] rankK = { { 256, 256, 256, 0, 256, 0 }, { 256, 300, 302, 3, 384, 5 }, { 260, 256, 256, 0, 260, 0 }, { 33, 40, 42, 1, 35, 2 } };
+        int[][] rankK = { { 256, 256, 256, 0, 256, 0 }, { 256, 300, 302, 3, 384, 5 }, { 260, 256, 256, 0, 260, 0 }, { 33, 40, 42, 1, 35, 2 },
+                { 2, 3, 3, 0, 2, 0 }, { 7, 9, 9, 0, 7, 0 }, { 12, 36, 36, 0, 12, 0 }, { 15, 45, 47, 2, 16, 1 } };
         for (int[] size : rankK) {
             for (boolean transposeA : BOOLEANS) {
                 BLASLevel3Test.doTestGEMMSameMatrix(transposeA, !transposeA, size[0], size[1], size[2], size[3], size[4], size[5]);
@@ -847,6 +860,38 @@ public class BLASLevel3Test {
         }
     }
 
+    /**
+     * The multi-threaded Java implementation, with the threshold lowered so that the triangle is split at
+     * test sizes.
+     */
+    @Test
+    public void testSYRKParallel() {
+
+        int threshold = GEMM.THRESHOLD;
+
+        try {
+
+            GEMM.THRESHOLD = 2;
+
+            for (boolean tight : BOOLEANS) {
+                for (boolean upper : BOOLEANS) {
+                    for (boolean transpose : BOOLEANS) {
+                        for (int[] size : new int[][] { { 5, 3 }, { 30, 7 }, { 45, 60 }, { 70, 45 } }) {
+                            for (double alpha : ALPHAS) {
+                                for (double beta : BETAS) {
+                                    BLASLevel3Test.doTestSYRK(Implementation.JAVA, tight, upper, transpose, size[0], size[1], alpha, beta);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+        } finally {
+            GEMM.THRESHOLD = threshold;
+        }
+    }
+
     @Test
     public void testTRMM() {
         for (Implementation implementation : Implementation.values()) {
@@ -965,8 +1010,8 @@ public class BLASLevel3Test {
     }
 
     /**
-     * The blocked Java implementation, with the block size lowered so that several blocks, including a
-     * partial last block, occur at test sizes.
+     * The Java implementation, with the block size, used with op(A) on the left, lowered so that several
+     * blocks, including a partial last block, occur at test sizes.
      */
     @Test
     public void testTRSMBlocked() {
@@ -999,8 +1044,8 @@ public class BLASLevel3Test {
     }
 
     /**
-     * The multi-threaded Java implementation, with the threshold lowered so that the blocks on the diagonal
-     * are split at test sizes.
+     * The multi-threaded Java implementation, with the threshold lowered so that the columns (left) or rows
+     * (right) are split at test sizes.
      */
     @Test
     public void testTRSMParallel() {

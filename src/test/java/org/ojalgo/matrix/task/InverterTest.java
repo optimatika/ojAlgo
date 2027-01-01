@@ -43,7 +43,7 @@ public class InverterTest extends MatrixTaskTests {
     @Test
     public void testDirtyPreallocated() throws RecoverableCondition {
 
-        for (int dim = 1; dim <= 8; dim++) {
+        for (int dim : new int[] { 1, 2, 3, 4, 5, 6, 7, 8, 17, 50, 64 }) {
 
             MatrixStore<Double> expected = R064Store.FACTORY.makeIdentity(dim);
 

@@ -185,7 +185,8 @@ public class ChiSquareDistributionTest {
             ChiSquareDistribution distribution = ChiSquareDistribution.of(degreesOfFreedom);
 
             for (double probability : new double[] { 1E-9, 1E-6, 0.001, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999, 0.9999, 0.999999 }) {
-                TestUtils.assertEquals(degreesOfFreedom + ": " + probability, probability, distribution.getDistribution(distribution.getQuantile(probability)), 1E-11);
+                TestUtils.assertEquals(degreesOfFreedom + ": " + probability, probability, distribution.getDistribution(distribution.getQuantile(probability)),
+                        1E-11);
             }
 
             TestUtils.assertEquals(ZERO, distribution.getQuantile(ZERO), ZERO);

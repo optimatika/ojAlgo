@@ -22,6 +22,7 @@
 package org.ojalgo.matrix.operation;
 
 import static java.lang.foreign.ValueLayout.*;
+import static org.ojalgo.function.constant.PrimitiveMath.NEG;
 import static org.ojalgo.function.constant.PrimitiveMath.ONE;
 import static org.ojalgo.function.constant.PrimitiveMath.ZERO;
 
@@ -78,17 +79,116 @@ public abstract class GEBRD implements LAPACK {
      * implementations of other operations, never their dispatching {@code invoke} methods (that may call
      * native code).
      * <p>
-     * Unblocked: for each column, the reflector H(i) that zeroes the elements below the diagonal is generated
-     * and applied from the left to the columns to the right (as by {@link GEQRF}); then the reflector G(i)
-     * that zeroes the elements to the right of the superdiagonal is generated from a copy of the row and
-     * applied from the right to the rows below: w = A*u, then A = A - tau * w * u<sup>T</sup>. A*u (by rows)
-     * and the update (by columns) are split over several threads when they are large, see
-     * {@link GEBRD#THRESHOLD}.
+     * For each column, the reflector H(i) that zeroes the elements below the diagonal is generated and
+     * applied from the left to the columns to the right (as by {@link GEQRF}); then the reflector G(i) that
+     * zeroes the elements to the right of the superdiagonal is generated from a copy of the row and applied
+     * from the right to the rows below: w = A*u, then A = A - tau * w * u<sup>T</sup>. A*u (by rows) and the
+     * update (by columns) are split over several threads when they are large, see {@link GEBRD#THRESHOLD}.
+     * <p>
+     * Blocked, as LAPACK's {@code ?labrd}, as long as more than {@link GEBRD#BLOCK_THRESHOLD} columns remain
+     * (not for other number types): the reflectors of {@link GEBRD#BLOCK_SIZE} columns and rows are collected
+     * in V and U, with Y = A<sup>T</sup>*V and X = A*U corrected for the updates not done yet, and then
+     * applied to the rest of A together, as A = A - V*Y<sup>T</sup> - X*U<sup>T</sup>, with {@link GEMM}.
      */
     static final class JVM {
 
         private static final DivideAndConquer.Divider DIVIDER_COLUMNS = Parallelism.CORES.newDivider();
         private static final DivideAndConquer.Divider DIVIDER_ROWS = Parallelism.THREADS.newDivider();
+
+        /**
+         * Reduces the columns, and rows, first to first+{@link GEBRD#BLOCK_SIZE}-1, and updates the rest of A
+         * below and to the right of them. Requires m >= n > first + {@link GEBRD#BLOCK_SIZE}.
+         *
+         * @param vx Workspace for [V X], m rows and 2*{@link GEBRD#BLOCK_SIZE} columns
+         * @param yu Workspace for [Y U], n rows and 2*{@link GEBRD#BLOCK_SIZE} columns
+         */
+        private static void invokeBlock(final int m, final int n, final double[] a, final int offsetA, final int lda, final double[] d, final int offsetD,
+                final double[] e, final int offsetE, final double[] tauq, final int offsetTauq, final double[] taup, final int offsetTaup, final int first,
+                final double[] vx, final double[] yu) {
+
+            int offsetX = BLOCK_SIZE * m;
+            int offsetU = BLOCK_SIZE * n;
+
+            double[] work = new double[BLOCK_SIZE];
+
+            for (int j = 0; j < BLOCK_SIZE; j++) {
+
+                int k = first + j;
+                int next = k + 1;
+                int column = offsetA + k * lda;
+                int row = column + k + lda;
+                int vj = j * m;
+                int xj = offsetX + vj;
+                int yj = j * n;
+                int uj = offsetU + yj;
+                int rows = m - k;
+                int columns = n - next;
+
+                // The updates of column k not done yet, from the diagonal down
+                if (j > 0) {
+                    GEMV.JVM.invoke(false, rows, j, NEG, vx, k, m, yu, k, n, ONE, a, column + k, 1);
+                    GEMV.JVM.invoke(false, rows, j, NEG, vx, offsetX + k, m, yu, offsetU + k, n, ONE, a, column + k, 1);
+                }
+
+                double betaQ = GEQRF.JVM.generate(m, a, column, k);
+
+                tauq[offsetTauq + k] = betaQ;
+                d[offsetD + k] = a[column + k];
+
+                vx[vj + k] = ONE;
+                System.arraycopy(a, column + next, vx, vj + next, rows - 1);
+
+                // y = tau * (A^T*v - Y*(V^T*v) - U*(X^T*v))
+                if (betaQ != ZERO) {
+                    GEMV.JVM.invoke(true, rows, columns, betaQ, a, row, lda, vx, vj + k, 1, ZERO, yu, yj + next, 1);
+                    if (j > 0) {
+                        GEMV.JVM.invoke(true, rows, j, betaQ, vx, k, m, vx, vj + k, 1, ZERO, work, 0, 1);
+                        GEMV.JVM.invoke(false, columns, j, NEG, yu, next, n, work, 0, 1, ONE, yu, yj + next, 1);
+                        GEMV.JVM.invoke(true, rows, j, betaQ, vx, offsetX + k, m, vx, vj + k, 1, ZERO, work, 0, 1);
+                        GEMV.JVM.invoke(false, columns, j, NEG, yu, offsetU + next, n, work, 0, 1, ONE, yu, yj + next, 1);
+                    }
+                } else {
+                    Arrays.fill(yu, yj + next, yj + n, ZERO);
+                }
+
+                // Row k to the right of the diagonal, with the updates not done yet, that of column k included
+                for (int c = 0; c < columns; c++) {
+                    yu[uj + next + c] = a[row + c * lda];
+                }
+                GEMV.JVM.invoke(false, columns, j + 1, NEG, yu, next, n, vx, k, m, ONE, yu, uj + next, 1);
+                if (j > 0) {
+                    GEMV.JVM.invoke(false, columns, j, NEG, yu, offsetU + next, n, vx, offsetX + k, m, ONE, yu, uj + next, 1);
+                }
+
+                double betaP = GEQRF.JVM.generate(columns, yu, uj + next, 0);
+
+                taup[offsetTaup + k] = betaP;
+                e[offsetE + k] = yu[uj + next];
+
+                for (int c = 0; c < columns; c++) {
+                    a[row + c * lda] = yu[uj + next + c];
+                }
+
+                yu[uj + next] = ONE;
+
+                // x = tau * (A*u - V*(Y^T*u) - X*(U^T*u))
+                if (betaP != ZERO) {
+                    GEMV.JVM.invoke(false, rows - 1, columns, betaP, a, row + 1, lda, yu, uj + next, 1, ZERO, vx, xj + next, 1);
+                    GEMV.JVM.invoke(true, columns, j + 1, betaP, yu, next, n, yu, uj + next, 1, ZERO, work, 0, 1);
+                    GEMV.JVM.invoke(false, rows - 1, j + 1, NEG, vx, next, m, work, 0, 1, ONE, vx, xj + next, 1);
+                    if (j > 0) {
+                        GEMV.JVM.invoke(true, columns, j, betaP, yu, offsetU + next, n, yu, uj + next, 1, ZERO, work, 0, 1);
+                        GEMV.JVM.invoke(false, rows - 1, j, NEG, vx, offsetX + next, m, work, 0, 1, ONE, vx, xj + next, 1);
+                    }
+                } else {
+                    Arrays.fill(vx, xj + next, xj + m, ZERO);
+                }
+            }
+
+            int trailing = first + BLOCK_SIZE;
+            GEMM.JVM.invoke(false, true, m - trailing, n - trailing, 2 * BLOCK_SIZE, NEG, vx, trailing, m, yu, trailing, n, ONE, a,
+                    offsetA + trailing + trailing * lda, lda);
+        }
 
         /**
          * w(i) = (A*u)(i) for the rows from (inclusive) to (exclusive), over the columns first to n-1.
@@ -151,10 +251,20 @@ public abstract class GEBRD implements LAPACK {
         static void invoke(final int m, final int n, final double[] a, final int offsetA, final int lda, final double[] d, final int offsetD, final double[] e,
                 final int offsetE, final double[] tauq, final int offsetTauq, final double[] taup, final int offsetTaup) {
 
-            double[] u = new double[n];
+            int first = 0;
+
+            if (n > BLOCK_THRESHOLD) {
+                double[] vx = new double[2 * BLOCK_SIZE * m];
+                double[] yu = new double[2 * BLOCK_SIZE * n];
+                for (; n - first > BLOCK_THRESHOLD; first += BLOCK_SIZE) {
+                    JVM.invokeBlock(m, n, a, offsetA, lda, d, offsetD, e, offsetE, tauq, offsetTauq, taup, offsetTaup, first, vx, yu);
+                }
+            }
+
+            double[] u = new double[n - first];
             double[] w = new double[m];
 
-            for (int i = 0; i < n; i++) {
+            for (int i = first; i < n; i++) {
 
                 int column = offsetA + i * lda;
 
@@ -375,9 +485,18 @@ public abstract class GEBRD implements LAPACK {
     }
 
     /**
+     * The Java implementation reduces this many columns and rows at a time.
+     */
+    private static final int BLOCK_SIZE = 4;
+    /**
+     * The Java implementation is blocked as long as more columns than this remain. Not smaller than
+     * {@link #BLOCK_SIZE}.
+     */
+    private static final int BLOCK_THRESHOLD = 16;
+    /**
      * The native implementation is used, if there is one, when m*n*n is larger than this.
      */
-    private static final double NATIVE_THRESHOLD = 1_500_000;
+    private static final double NATIVE_THRESHOLD = 2_000_000;
 
     static final boolean NATIVE = NativeLibrary.isAvailable() && Native.DGEBRD_OFF_HEAP != null;
 

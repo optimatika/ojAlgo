@@ -33,6 +33,7 @@ import org.ojalgo.array.operation.NRM2;
 import org.ojalgo.array.operation.NRMINF;
 import org.ojalgo.matrix.operation.BDSQR;
 import org.ojalgo.matrix.operation.ExchangeColumns;
+import org.ojalgo.matrix.operation.LASQ1;
 import org.ojalgo.matrix.operation.NegateColumn;
 import org.ojalgo.matrix.operation.RotateColumns;
 import org.ojalgo.matrix.store.MatrixStore;
@@ -225,6 +226,17 @@ final class RawSingularValue extends RawDecomposition implements SingularValue<D
 
     }
 
+    private static boolean isFinite(final double[][] elements) {
+        double largest = ZERO;
+        for (double[] row : elements) {
+            for (double element : row) {
+                // NaN if either is NaN
+                largest = Math.max(largest, Math.abs(element));
+            }
+        }
+        return largest <= Double.MAX_VALUE;
+    }
+
     private double[] e;
     /**
      * Calculation row and column dimensions, possibly transposed from the input
@@ -265,7 +277,8 @@ final class RawSingularValue extends RawDecomposition implements SingularValue<D
             work[i] = DOT.invoke(vt[i], 0, arg, 0, 0, dim) / s[i];
         }
 
-        java.util.Arrays.fill(arg, ZERO);
+        // 0, or NaN if the singular values are NaN
+        java.util.Arrays.fill(arg, ZERO * s[0]);
         for (int i = 0; i < rank; i++) {
             AXPY.invoke(arg, 0, work[i], ut[i], 0, 0, dim);
         }
@@ -311,7 +324,8 @@ final class RawSingularValue extends RawDecomposition implements SingularValue<D
             work[i] = DOT.invoke(ut[i], 0, arg, 0, 0, dim) / s[i];
         }
 
-        java.util.Arrays.fill(arg, ZERO);
+        // 0, or NaN if the singular values are NaN
+        java.util.Arrays.fill(arg, ZERO * s[0]);
         for (int i = 0; i < rank; i++) {
             AXPY.invoke(arg, 0, work[i], vt[i], 0, 0, dim);
         }
@@ -351,7 +365,7 @@ final class RawSingularValue extends RawDecomposition implements SingularValue<D
 
     @Override
     public List<InvertibleFactor<Double>> getFactors() {
-        if (myUt == null || myVt == null) {
+        if (myUt == null || myVt == null || Double.isNaN(s[0])) {
             return List.of(this);
         }
         int rank = this.getRank();
@@ -566,6 +580,17 @@ final class RawSingularValue extends RawDecomposition implements SingularValue<D
         } else {
             myUt = null;
             myVt = null;
+        }
+
+        if (!RawSingularValue.isFinite(input)) {
+            java.util.Arrays.fill(s, NaN);
+            if (factors) {
+                for (int i = 0; i < n; i++) {
+                    java.util.Arrays.fill(myUt[i], NaN);
+                    java.util.Arrays.fill(myVt[i], NaN);
+                }
+            }
+            return this.computed(true);
         }
 
         double[] tmpArr;
@@ -784,7 +809,11 @@ final class RawSingularValue extends RawDecomposition implements SingularValue<D
             }
         } : NegateColumn.NULL;
 
-        BDSQR.invoke(s, e, q1RotR, q2RotR, q1XchgCols, q2XchgCols, q2NegCol);
+        if (factors) {
+            BDSQR.invoke(s, e, q1RotR, q2RotR, q1XchgCols, q2XchgCols, q2NegCol);
+        } else {
+            LASQ1.invoke(s, e);
+        }
 
         return this.computed(true);
     }

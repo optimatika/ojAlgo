@@ -155,6 +155,17 @@ public final class CBLAS {
     }
 
     /**
+     * The smallest odd multiple of 8 that is not less than {@code rows}: a leading dimension that aligns each
+     * column of a matrix as the first one, without being a multiple of 16.
+     *
+     * @see #leadingDimensionOfCopy(int)
+     */
+    public static int alignedLeadingDimension(final int rows) {
+        int multiple = (rows + 7) / 8 * 8;
+        return multiple % 16 == 0 ? multiple + 8 : multiple;
+    }
+
+    /**
      * @return {@link #UNIT} or {@link #NON_UNIT}
      */
     public static int diagonal(final boolean unitDiagonal) {
@@ -173,8 +184,7 @@ public final class CBLAS {
         if (remainder > 2 && remainder < 62) {
             return rows;
         }
-        int multiple = (rows + 7) / 8 * 8;
-        return multiple % 16 == 0 ? multiple + 8 : multiple;
+        return CBLAS.alignedLeadingDimension(rows);
     }
 
     /**

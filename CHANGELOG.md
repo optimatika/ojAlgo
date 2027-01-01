@@ -23,6 +23,16 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 ### Changed
 
+#### org.ojalgo.matrix
+
+- The pure Java implementations of `LU`, `Cholesky`, `SingularValue` and the symmetric `Eigenvalue`, for dense `double` matrices, are much faster for larger matrices. They now work with blocks of columns, rather than one column at a time. Compared to 58.2.0, on an Apple M5 Pro: `LU` is 2.4x faster at 200x200 and 6x at 1000x1000, `Cholesky` 2.2x and 8x, and inverting with `Cholesky` 2x and 7.7x. `SingularValue` is 2.5x faster at 500x500 and 4.2x at 2000x2000, and the symmetric `Eigenvalue` 3.5x and 10x. The results can differ from before in the last digits.
+- Computing only the singular values is 1.5–2x faster in pure Java, from 50x50, and computing only the eigenvalues of a symmetric matrix 1.4x at 500x500 and 4.8x at 2000x2000.
+- In pure Java, multiplying a matrix with its own transpose makes use of the symmetry of the product, and is about twice as fast from 100x100. Multiplying the transpose of a matrix with a vector is up to 1.3x faster.
+- `SingularValue`: once the matrix is decomposed, the inverse and the solution with several right-hand sides are calculated faster – mostly 1.2–2x in pure Java, and 3–10x with Accelerate.
+- With a native library: `LU` calls `dgemm` and `dtrsm` rather than `dgetrf2`, and so does inverting with `Cholesky`, rather than `dpotrs`. The `LU` inverse of small matrices, from 8x8, is now also calculated natively. `dpotrf` works directly on the Java array, without copying it to native memory, up to 1442x1442. With Accelerate, decomposing with `LU` is 10–28% faster at most sizes and with `Cholesky` up to 1.4x. Inverting with `Cholesky` is 1.3–1.8x faster.
+- The matrix sizes where native code is used have been adjusted, since the Java implementations are faster than before. `Eigenvalue` no longer calls `dsyevd` for more than 3000 columns, or 2000 when computing only the eigenvalues.
+- `Eigenvalue.R064` and `LU.R064` return the dense implementations from smaller sizes. Without a native library that is from 71 columns for Hermitian matrices, 176 with `makeValuesOnly(..)` and 101 with `make(..)` without the hermitian flag – it used to be from 8193 – and from 41 columns, rather than 61, for `LU`.
+
 #### org.ojalgo.random
 
 - `GaussianProcess.getDistribution(double)` returns the distribution at the last key plus the argument, which is how `RandomProcess` defines it. Previously the argument was the key itself. The same goes for `getExpected()`, `getVariance()`, `getStandardDeviation()` and the confidence quantiles, which are for 1.0 after the last key. Results are different unless the last key is 0. To get the distribution at specific keys use `getDistribution(Double...)`, which has not changed – with an array if there is only one key.
@@ -36,6 +46,12 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 - `GammaFunction.gamma(double)` returned infinity for arguments between about 142.4 and 171.6, where the result fits in a double – e.g. `gamma(150.0)` gave infinity rather than 3.8e260. That also made `BetaFunction.beta(double, double)`, and the regularized incomplete beta function, fail when a + b is in that range.
 - `GammaFunction.Incomplete.lower(double, double)` returned 0 rather than nearly `gamma(x)` when the limit was large, and was inaccurate before that, since it summed only the first 100 terms of a series – e.g. `Regularized.lower(0.5, 40.0)` gave 0.0 rather than 1.0. `Incomplete.upper(double, double)` and the regularized functions were wrong in the same way. The `int` variants were correct for limits up to about 700, but could return 0 or NaN for larger ones – e.g. `Incomplete.upper(171, 800.0)` gave 0.0 rather than 1.6e146, and `Regularized.lower(2, Double.POSITIVE_INFINITY)` gave NaN rather than 1.0.
 - `GammaFunction.Regularized.lower` and `upper` returned NaN when the first argument was larger than about 171, where `gamma` does not fit in a double – e.g. `Regularized.lower(200, 200.0)` gave NaN rather than 0.51. `Incomplete.lower` and `upper` could also return NaN or infinity there, when the result does fit – e.g. `Incomplete.upper(172, 500.0)` gave infinity rather than 3.6e244.
+
+#### org.ojalgo.matrix
+
+- `Eigenvalue.R064.make(..)` without the hermitian flag: an instance used for a symmetric matrix, and then for another of the same size that isn't, treated that too as symmetric – e.g. the eigenvalues of `[[0, 2], [8, 0]]` were 8 and -8 rather than 4 and -4. Calling `decompose(..)` after `computeValuesOnly(..)`, with a matrix that is not symmetric, threw a `NullPointerException`. Only matrices small enough for `RawEigenvalue` were affected.
+- `SingularValue`: decomposing a matrix with NaN or infinite elements never returned. With a native library it could also fail, depending on the size. Now the singular values, and what is calculated from them, are NaN.
+- `SparseLU.factor(R064CSC, int[])` dropped values smaller than 1e-14 regardless of the scale of the matrix. If all the elements were very small the solutions were wrong, although `isSolvable()` returned true – e.g. scaling a matrix with elements up to 5 by 1e-13 gave a solution that was wrong in the first digit. The limit is now 1e-14 times the largest magnitude in the selected columns, but never more than 1e-14. `decompose` only drops exact zeros, and was not affected.
 
 #### org.ojalgo.random
 

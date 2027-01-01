@@ -267,7 +267,8 @@ public interface SingularValue<N extends Comparable<N>> extends MatrixDecomposit
 
         if (rank == 0) {
 
-            preallocated.fillAll(scalar.zero().get());
+            // 0, or NaN if the singular values are NaN
+            preallocated.fillAll(scalar.cast(0.0 * decomposition.getOperatorNorm()));
 
         } else {
 
@@ -283,7 +284,10 @@ public interface SingularValue<N extends Comparable<N>> extends MatrixDecomposit
                 work.modifyColumn(0, j, multiply.by(factor));
             }
 
-            preallocated.fillByMultiplying(work, decomposition.getU().columns(columns).conjugate());
+            // Both factors are physical stores (or the transpose of one) – otherwise the multiplication can't use GEMM
+            PhysicalStore<N> mtrxU = decomposition.getU().columns(columns).collect(factory);
+
+            preallocated.fillByMultiplying(work, mtrxU.conjugate());
         }
 
         return preallocated;
@@ -305,14 +309,20 @@ public interface SingularValue<N extends Comparable<N>> extends MatrixDecomposit
 
         if (rank == 0) {
 
-            preallocated.fillAll(scalar.zero().get());
+            // 0, or NaN if the singular values are NaN
+            preallocated.fillAll(scalar.cast(0.0 * decomposition.getOperatorNorm()));
 
         } else {
 
             int[] columns = SingularValue.getColumns(decomposition, rank);
             MatrixStore<N> mtrxS = decomposition.getS();
 
-            PhysicalStore<N> work = decomposition.getU().columns(columns).conjugate().multiply(rhs).copy();
+            // All factors are physical stores (or the transpose of one) – otherwise the multiplications can't use GEMM
+            PhysicalStore<N> mtrxU = decomposition.getU().columns(columns).collect(factory);
+            PhysicalStore<N> mtrxV = decomposition.getV().columns(columns).collect(factory);
+
+            PhysicalStore<N> work = factory.make(rank, rhs.getColDim());
+            work.fillByMultiplying(mtrxU.conjugate(), rhs);
 
             BinaryFunction<N> multiply = factory.function().multiply();
 
@@ -321,7 +331,7 @@ public interface SingularValue<N extends Comparable<N>> extends MatrixDecomposit
                 work.modifyRow(i, 0, multiply.by(factor));
             }
 
-            preallocated.fillByMultiplying(decomposition.getV().columns(columns), work);
+            preallocated.fillByMultiplying(mtrxV, work);
         }
 
         return preallocated;

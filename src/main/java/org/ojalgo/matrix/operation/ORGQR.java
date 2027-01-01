@@ -22,6 +22,7 @@
 package org.ojalgo.matrix.operation;
 
 import static java.lang.foreign.ValueLayout.*;
+import static org.ojalgo.function.constant.PrimitiveMath.NEG;
 import static org.ojalgo.function.constant.PrimitiveMath.ONE;
 import static org.ojalgo.function.constant.PrimitiveMath.ZERO;
 
@@ -57,9 +58,13 @@ public abstract class ORGQR implements LAPACK {
      * implementations of other operations, never their dispatching {@code invoke} methods (that may call
      * native code).
      * <p>
-     * Unblocked: columns k to n-1 are set to those of the identity, then the reflectors are applied in
-     * reverse order, H(i) to columns i+1 to n-1 (split over several threads when that is large, see
+     * Columns k to n-1 are set to those of the identity, then the reflectors are applied in reverse order,
+     * H(i) to columns i+1 to n-1 (split over several threads when that is large, see
      * {@link GEQRF#THRESHOLD}), and column i is formed as H(i) times column i of the identity.
+     * <p>
+     * Blocked when k is larger than {@link ORGQR#BLOCK_THRESHOLD} (not for other number types):
+     * {@link ORGQR#BLOCK_SIZE} reflectors at a time are applied to the columns after them as I -
+     * V*T*V<sup>T</sup>, with {@link GEMM}.
      */
     static final class JVM {
 
@@ -69,6 +74,61 @@ public abstract class ORGQR implements LAPACK {
          * for m >= n > 0 and n >= k >= 0.
          */
         static void invoke(final int m, final int n, final int k, final double[] a, final int offsetA, final int lda, final double[] tau, final int offsetTau) {
+
+            if (k <= BLOCK_THRESHOLD) {
+                JVM.invokeUnblocked(m, n, k, a, offsetA, lda, tau, offsetTau);
+                return;
+            }
+
+            // The last reflectors, and the columns after them, unblocked
+            int first = (k - BLOCK_THRESHOLD + BLOCK_SIZE - 1) / BLOCK_SIZE * BLOCK_SIZE;
+            JVM.invokePart(m, first, n - first, k - first, a, offsetA, lda, tau, offsetTau);
+
+            double[] v = new double[m * BLOCK_SIZE];
+            double[] t = new double[BLOCK_SIZE * BLOCK_SIZE];
+            double[] work1 = new double[BLOCK_SIZE * n];
+            double[] work2 = new double[BLOCK_SIZE * n];
+
+            for (first -= BLOCK_SIZE; first >= 0; first -= BLOCK_SIZE) {
+
+                int rows = m - first;
+                int limit = first + BLOCK_SIZE;
+                int offsetC = offsetA + first + limit * lda;
+
+                for (int j = 0; j < BLOCK_SIZE; j++) {
+                    int column = j * rows;
+                    Arrays.fill(v, column, column + j, ZERO);
+                    v[column + j] = ONE;
+                    System.arraycopy(a, offsetA + first + j + 1 + (first + j) * lda, v, column + j + 1, rows - j - 1);
+                }
+
+                JVM.triangularFactor(rows, v, tau, offsetTau + first, t, work1);
+
+                if (limit < n) {
+                    // C := C - V*(T*(V^T*C))
+                    GEMM.JVM.invoke(true, false, BLOCK_SIZE, n - limit, rows, ONE, v, 0, rows, a, offsetC, lda, ZERO, work1, 0, BLOCK_SIZE);
+                    GEMM.JVM.invoke(false, false, BLOCK_SIZE, n - limit, BLOCK_SIZE, ONE, t, 0, BLOCK_SIZE, work1, 0, BLOCK_SIZE, ZERO, work2, 0, BLOCK_SIZE);
+                    GEMM.JVM.invoke(false, false, rows, n - limit, BLOCK_SIZE, NEG, v, 0, rows, work2, 0, BLOCK_SIZE, ONE, a, offsetC, lda);
+                }
+
+                JVM.invokePart(m, first, BLOCK_SIZE, BLOCK_SIZE, a, offsetA, lda, tau, offsetTau);
+            }
+        }
+
+        /**
+         * The columns first to first+n-1 of the product of the k reflectors from first: 0 above row first,
+         * and unblocked from there.
+         */
+        private static void invokePart(final int m, final int first, final int n, final int k, final double[] a, final int offsetA, final int lda,
+                final double[] tau, final int offsetTau) {
+            for (int j = first; j < first + n; j++) {
+                Arrays.fill(a, offsetA + j * lda, offsetA + j * lda + first, ZERO);
+            }
+            JVM.invokeUnblocked(m - first, n, k, a, offsetA + first + first * lda, lda, tau, offsetTau + first);
+        }
+
+        private static void invokeUnblocked(final int m, final int n, final int k, final double[] a, final int offsetA, final int lda, final double[] tau,
+                final int offsetTau) {
 
             for (int j = k; j < n; j++) {
                 int column = offsetA + j * lda;
@@ -146,6 +206,30 @@ public abstract class ORGQR implements LAPACK {
             }
         }
 
+        /**
+         * LAPACK {@code ?larft}: the upper triangular T, {@link ORGQR#BLOCK_SIZE} square, with H(1)*H(2)*...
+         * = I - V*T*V<sup>T</sup>. The columns of V are the reflectors, with their ones and zeros.
+         *
+         * @param vtv Workspace for V<sup>T</sup>*V
+         */
+        private static void triangularFactor(final int m, final double[] v, final double[] tau, final int offsetTau, final double[] t, final double[] vtv) {
+
+            GEMM.JVM.invoke(true, false, BLOCK_SIZE, BLOCK_SIZE, m, ONE, v, 0, m, v, 0, m, ZERO, vtv, 0, BLOCK_SIZE);
+
+            for (int j = 0; j < BLOCK_SIZE; j++) {
+                int column = j * BLOCK_SIZE;
+                double beta = tau[offsetTau + j];
+                for (int i = 0; i < j; i++) {
+                    double sum = ZERO;
+                    for (int c = i; c < j; c++) {
+                        sum += t[i + c * BLOCK_SIZE] * vtv[c + column];
+                    }
+                    t[i + column] = -beta * sum;
+                }
+                t[j + column] = beta;
+            }
+        }
+
     }
 
     /**
@@ -195,6 +279,14 @@ public abstract class ORGQR implements LAPACK {
 
     }
 
+    /**
+     * The Java implementation applies this many reflectors at a time.
+     */
+    private static final int BLOCK_SIZE = 16;
+    /**
+     * The Java implementation is blocked when there are more reflectors than this.
+     */
+    private static final int BLOCK_THRESHOLD = 32;
     /**
      * The native implementation is used, if there is one, when m*n*k is larger than this.
      */

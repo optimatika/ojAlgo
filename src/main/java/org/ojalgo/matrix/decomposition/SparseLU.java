@@ -56,8 +56,9 @@ import org.ojalgo.structure.Structure1D;
  * specified by {@link LU}. Only exact zeros are dropped.
  * <li>{@link #factor(R064CSC, int[])} is intended for simplex bases. Column and row singletons are pivoted
  * first, and what remains with Markowitz pivot selection and threshold partial pivoting. That permutes the
- * columns too, so {@link #getU()} is a column permutation of an upper triangular matrix. Values smaller than
- * 1e-14 are dropped.
+ * columns too, so {@link #getU()} is a column permutation of an upper triangular matrix. Values with a
+ * magnitude not larger than 1e-14 times that of the largest element of the factorised matrix, or 1e-14 if
+ * that element is larger than 1, are dropped.
  * </ul>
  * With {@link #factor(R064CSC, int[])}, {@link #ftranColumn(R064CSC, int, DensityTrackingArray)} and
  * {@link #updateColumn(int, R064CSC, int)} the matrix is extended with an identity matrix to its right: a
@@ -1997,9 +1998,37 @@ public final class SparseLU extends AbstractDecomposition<Double, R064Store> imp
     private static final double HYPER_FTRAN_L = 0.50;
     private static final double HYPER_FTRAN_U = 0.03;
     /**
-     * With {@link #factor(R064CSC, int[])} values with a smaller magnitude are not stored.
+     * The drop tolerance, with {@link #factor(R064CSC, int[])}, of a matrix where the largest magnitude is 1
+     * or more.
      */
     private static final double TINY = 1E-14;
+
+    /**
+     * {@link #TINY} times the largest magnitude in the selected columns (from {@code matrix.getColDim()} on
+     * unit columns), but never more than {@link #TINY}.
+     */
+    private static double getDropTolerance(final R064CSC matrix, final int[] columns) {
+
+        int nbColumns = matrix.getColDim();
+
+        double largest = ZERO;
+        for (int j = 0; j < columns.length; j++) {
+            int column = columns[j];
+            if (column >= nbColumns) {
+                return TINY;
+            }
+            for (int p = matrix.pointers[column], limit = matrix.pointers[column + 1]; p < limit; p++) {
+                double magnitude = Math.abs(matrix.values[p]);
+                if (magnitude >= ONE) {
+                    return TINY;
+                } else if (magnitude > largest) {
+                    largest = magnitude;
+                }
+            }
+        }
+
+        return TINY * largest;
+    }
 
     /**
      * Whether a (part of a) solve should be hyper-sparse: the right hand side is sparse enough, and so is the
@@ -2587,7 +2616,7 @@ public final class SparseLU extends AbstractDecomposition<Double, R064Store> imp
 
         this.allocate(matrix.getRowDim(), columns.length);
 
-        myDropTolerance = markowitz ? TINY : ZERO;
+        myDropTolerance = markowitz ? SparseLU.getDropTolerance(matrix, columns) : ZERO;
         myWork.reset();
         myR.reset();
 

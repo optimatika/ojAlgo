@@ -1383,6 +1383,36 @@ public class DecompositionUpdateTest extends MatrixDecompositionTests {
         DecompositionUpdateTest.doTest(updateCase);
     }
 
+    /**
+     * The inverse after a column update, when there is a column order as well as a row order. The matrices
+     * are both smaller and larger than what it takes to use the native implementation (if there is one).
+     */
+    @Test
+    public void testInverseAfterUpdate() {
+
+        for (int dim : new int[] { 5, 17, 50, 64 }) {
+
+            MatrixStore<Double> identity = R064Store.FACTORY.makeIdentity(dim);
+            int columnIndex = dim / 3;
+
+            for (LU<Double> decomposition : List.of(new RawLU(), new DenseLU.R064())) {
+
+                String name = decomposition.getClass().getName() + " " + dim;
+
+                R064Store matrix = MatrixDecompositionTests.makePivotingSPD(dim);
+                TestUtils.assertTrue(name, decomposition.decompose(matrix));
+
+                R064Store column = R064Store.FACTORY.makeFilled(dim, 1, Uniform.standard());
+                column.add(columnIndex, 0, (double) dim);
+                TestUtils.assertTrue(name, decomposition.updateColumn(columnIndex, column));
+                matrix.fillColumn(columnIndex, column);
+
+                PhysicalStore<Double> preallocated = R064Store.FACTORY.makeFilled(dim, dim, Uniform.standard());
+                TestUtils.assertEquals(name, identity, matrix.multiply(decomposition.getInverse(preallocated)));
+            }
+        }
+    }
+
     @Test
     public void testRandomMatrixUpdate() {
 

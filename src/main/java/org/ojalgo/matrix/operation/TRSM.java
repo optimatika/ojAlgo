@@ -22,6 +22,7 @@
 package org.ojalgo.matrix.operation;
 
 import static java.lang.foreign.ValueLayout.*;
+import static org.ojalgo.function.constant.PrimitiveMath.NEG;
 import static org.ojalgo.function.constant.PrimitiveMath.ONE;
 import static org.ojalgo.function.constant.PrimitiveMath.ZERO;
 
@@ -50,10 +51,13 @@ public abstract class TRSM implements BLAS3 {
      * implementations of other operations, never their dispatching {@code invoke} methods (that may call
      * native code).
      * <p>
-     * Blocked, with {@link TRSM#BLOCK_SIZE} rows (left) or columns (right) of B per block: each block is
-     * solved for with the triangular block on the diagonal of A, and the rest of B is updated by
-     * {@link GEMM}. The blocks on the diagonal are solved for in parallel when that is large, splitting the
-     * columns (left) or rows (right) of B, see {@link TRSM#THRESHOLD}.
+     * Left: blocked, with {@link TRSM#BLOCK_SIZE} rows of B per block. Each block is solved for with the
+     * triangular block on the diagonal of A, and the rest of B is updated by {@link GEMM}. The blocks on the
+     * diagonal are solved for in parallel when that is large, splitting the columns of B, see
+     * {@link TRSM#THRESHOLD}.
+     * <p>
+     * Right: recursive, and in parallel when that is large, splitting the rows of B, see
+     * {@link TRSM#THRESHOLD}.
      */
     static final class JVM {
 
@@ -91,34 +95,20 @@ public abstract class TRSM implements BLAS3 {
         }
 
         /**
-         * Solves X*op(A) = B for X, overwriting B: one block on the diagonal at a time, then the columns of B
-         * that remain are updated with that block's solution.
+         * Solves X*op(A) = B for X, overwriting B, split over several threads by the rows of B.
          */
         private static void invokeRight(final boolean upper, final boolean transposeA, final boolean unitDiagonal, final int m, final int n, final double[] a,
                 final int offsetA, final int lda, final double[] b, final int offsetB, final int ldb) {
 
-            if (upper != transposeA) {
-                // op(A) is upper triangular – forward, from the first column
-                for (int k = 0; k < n; k += BLOCK_SIZE) {
-                    int kb = Math.min(BLOCK_SIZE, n - k);
-                    JVM.solveDiagonalRight(upper, transposeA, unitDiagonal, m, kb, a, offsetA + k + k * lda, lda, b, offsetB + k * ldb, ldb);
-                    int after = n - k - kb;
-                    if (after > 0) {
-                        int offsetOpA = transposeA ? offsetA + k + kb + k * lda : offsetA + k + (k + kb) * lda;
-                        GEMM.JVM.invoke(false, transposeA, m, after, kb, -ONE, b, offsetB + k * ldb, ldb, a, offsetOpA, lda, ONE, b, offsetB + (k + kb) * ldb,
-                                ldb);
-                    }
-                }
+            // Half of n*n multiply-adds per row, counted as a quarter: sets of rows need to be larger parts than
+            // sets of columns (left)
+            int chunk = MatrixOperation.chunk(THRESHOLD, n * (n / 8.0));
+
+            if (m > chunk) {
+                DIVIDER.threshold(chunk).divide(0, m,
+                        (first, limit) -> JVM.solveRows(upper, transposeA, unitDiagonal, limit - first, n, a, offsetA, lda, b, offsetB + first, ldb));
             } else {
-                // op(A) is lower triangular – backward, from the last column
-                for (int k = (n - 1) / BLOCK_SIZE * BLOCK_SIZE; k >= 0; k -= BLOCK_SIZE) {
-                    int kb = Math.min(BLOCK_SIZE, n - k);
-                    JVM.solveDiagonalRight(upper, transposeA, unitDiagonal, m, kb, a, offsetA + k + k * lda, lda, b, offsetB + k * ldb, ldb);
-                    if (k > 0) {
-                        int offsetOpA = transposeA ? offsetA + k * lda : offsetA + k;
-                        GEMM.JVM.invoke(false, transposeA, m, k, kb, -ONE, b, offsetB + k * ldb, ldb, a, offsetOpA, lda, ONE, b, offsetB, ldb);
-                    }
-                }
+                JVM.solveRows(upper, transposeA, unitDiagonal, m, n, a, offsetA, lda, b, offsetB, ldb);
             }
         }
 
@@ -164,115 +154,89 @@ public abstract class TRSM implements BLAS3 {
         }
 
         /**
-         * Solves X*op(A) = B, with the n-by-n A on the diagonal, for the m-by-n block X of B.
+         * Solves X*op(A) = B, A n-by-n and X m-by-n. Recursive: half of the columns of X are solved for, the
+         * other columns of B updated with them by {@link GEMM}, and then those are solved for. Ends with 4
+         * columns.
          */
-        private static void solveDiagonalRight(final boolean upper, final boolean transposeA, final boolean unitDiagonal, final int m, final int n,
-                final double[] a, final int offsetA, final int lda, final double[] b, final int offsetB, final int ldb) {
+        private static void solveRows(final boolean upper, final boolean transposeA, final boolean unitDiagonal, final int m, final int n, final double[] a,
+                final int offsetA, final int lda, final double[] b, final int offsetB, final int ldb) {
 
-            // Half of n*n multiply-adds per row, counted as a quarter: sets of rows need to be larger parts than
-            // sets of columns (left)
-            int chunk = MatrixOperation.chunk(THRESHOLD, n * n / 8.0);
-
-            if (m > chunk) {
-                DIVIDER.threshold(chunk).divide(0, m,
-                        (first, limit) -> JVM.solveRightRows(upper, transposeA, unitDiagonal, first, limit, n, a, offsetA, lda, b, offsetB, ldb));
-            } else {
-                JVM.solveRightRows(upper, transposeA, unitDiagonal, 0, m, n, a, offsetA, lda, b, offsetB, ldb);
-            }
-        }
-
-        /**
-         * Solves A*X = B, A m-by-m lower triangular and not transposed, for the columns {@code first} to
-         * {@code limit - 1} of X. Four columns at a time, so that each column of A is read once for all four.
-         */
-        private static void solveLowerColumns(final boolean unitDiagonal, final int m, final int first, final int limit, final double[] a, final int offsetA,
-                final int lda, final double[] b, final int offsetB, final int ldb) {
-
-            int j = first;
-
-            for (; j + 3 < limit; j += 4) {
-
-                int colB0 = offsetB + j * ldb;
-                int colB1 = colB0 + ldb;
-                int colB2 = colB1 + ldb;
-                int colB3 = colB2 + ldb;
-
-                for (int k = 0; k < m; k++) {
-
-                    int colA = offsetA + k * lda;
-
-                    double x0 = b[colB0 + k], x1 = b[colB1 + k], x2 = b[colB2 + k], x3 = b[colB3 + k];
-                    if (!unitDiagonal) {
-                        double diagonal = a[colA + k];
-                        b[colB0 + k] = x0 /= diagonal;
-                        b[colB1 + k] = x1 /= diagonal;
-                        b[colB2 + k] = x2 /= diagonal;
-                        b[colB3 + k] = x3 /= diagonal;
-                    }
-
-                    for (int i = k + 1; i < m; i++) {
-                        double aik = a[colA + i];
-                        b[colB0 + i] = GEMM.JVM.fma(-x0, aik, b[colB0 + i]);
-                        b[colB1 + i] = GEMM.JVM.fma(-x1, aik, b[colB1 + i]);
-                        b[colB2 + i] = GEMM.JVM.fma(-x2, aik, b[colB2 + i]);
-                        b[colB3 + i] = GEMM.JVM.fma(-x3, aik, b[colB3 + i]);
-                    }
-                }
-            }
-
-            for (; j < limit; j++) {
-
-                int colB = offsetB + j * ldb;
-
-                for (int k = 0; k < m; k++) {
-
-                    int colA = offsetA + k * lda;
-
-                    double x = b[colB + k];
-                    if (!unitDiagonal) {
-                        b[colB + k] = x /= a[colA + k];
-                    }
-
-                    for (int i = k + 1; i < m; i++) {
-                        b[colB + i] = GEMM.JVM.fma(-x, a[colA + i], b[colB + i]);
-                    }
-                }
-            }
-        }
-
-        /**
-         * Solves X*op(A) = B, A n-by-n, for the rows {@code first} to {@code limit - 1} of X: one column at a
-         * time, updated by {@link GEMV} with the columns already solved for.
-         */
-        private static void solveRightRows(final boolean upper, final boolean transposeA, final boolean unitDiagonal, final int first, final int limit,
-                final int n, final double[] a, final int offsetA, final int lda, final double[] b, final int offsetB, final int ldb) {
-
-            int m = limit - first;
-            int rowB = offsetB + first;
+            // op(A) is upper triangular – from the first column of X to the last
+            boolean forward = upper != transposeA;
 
             // op(A)(k,j) is a[offsetA + k * incK + j * incJ]
             int incK = transposeA ? lda : 1;
             int incJ = transposeA ? 1 : lda;
 
-            if (upper != transposeA) {
-                // op(A) is upper triangular – forward, from the first column
-                for (int j = 0; j < n; j++) {
-                    int colB = rowB + j * ldb;
-                    if (j > 0) {
-                        GEMV.JVM.invoke(false, m, j, -ONE, b, rowB, ldb, a, offsetA + j * incJ, incK, ONE, b, colB, 1);
-                    }
-                    if (!unitDiagonal) {
-                        SCAL.scale(b, colB, colB + m, ONE / a[offsetA + j + j * lda]);
-                    }
+            if (n > 4) {
+
+                int k = Math.max(1, n / 8) * 4;
+                int diagonalA = offsetA + k + k * lda;
+                int rightB = offsetB + k * ldb;
+
+                if (forward) {
+                    JVM.solveRows(upper, transposeA, unitDiagonal, m, k, a, offsetA, lda, b, offsetB, ldb);
+                    GEMM.JVM.invokeColumns(false, transposeA, m, 0, n - k, k, NEG, b, offsetB, ldb, a, offsetA + k * incJ, lda, ONE, b, rightB, ldb);
+                    JVM.solveRows(upper, transposeA, unitDiagonal, m, n - k, a, diagonalA, lda, b, rightB, ldb);
+                } else {
+                    JVM.solveRows(upper, transposeA, unitDiagonal, m, n - k, a, diagonalA, lda, b, rightB, ldb);
+                    GEMM.JVM.invokeColumns(false, transposeA, m, 0, k, n - k, NEG, b, rightB, ldb, a, offsetA + k * incK, lda, ONE, b, offsetB, ldb);
+                    JVM.solveRows(upper, transposeA, unitDiagonal, m, k, a, offsetA, lda, b, offsetB, ldb);
                 }
+
+            } else if (n == 4) {
+
+                // Numbered in the order they are solved for
+                int first = forward ? 0 : 3;
+                int step = forward ? 1 : -1;
+
+                int diagonalA = offsetA + first + first * lda;
+                int stepK = step * incK;
+                int stepJ = step * incJ;
+
+                double a01 = a[diagonalA + stepJ], a02 = a[diagonalA + 2 * stepJ], a03 = a[diagonalA + 3 * stepJ];
+                double a12 = a[diagonalA + stepK + 2 * stepJ], a13 = a[diagonalA + stepK + 3 * stepJ];
+                double a23 = a[diagonalA + 2 * stepK + 3 * stepJ];
+
+                double inv0 = ONE, inv1 = ONE, inv2 = ONE, inv3 = ONE;
+                if (!unitDiagonal) {
+                    inv0 = ONE / a[diagonalA];
+                    inv1 = ONE / a[diagonalA + stepK + stepJ];
+                    inv2 = ONE / a[diagonalA + 2 * (stepK + stepJ)];
+                    inv3 = ONE / a[diagonalA + 3 * (stepK + stepJ)];
+                }
+
+                int colB0 = offsetB + first * ldb;
+                int colB1 = colB0 + step * ldb;
+                int colB2 = colB1 + step * ldb;
+                int colB3 = colB2 + step * ldb;
+
+                for (int i = 0; i < m; i++) {
+                    double x0 = b[colB0 + i] * inv0;
+                    double x1 = GEMM.JVM.fma(-x0, a01, b[colB1 + i]) * inv1;
+                    double x2 = GEMM.JVM.fma(-x1, a12, GEMM.JVM.fma(-x0, a02, b[colB2 + i])) * inv2;
+                    double x3 = GEMM.JVM.fma(-x2, a23, GEMM.JVM.fma(-x1, a13, GEMM.JVM.fma(-x0, a03, b[colB3 + i]))) * inv3;
+                    b[colB0 + i] = x0;
+                    b[colB1 + i] = x1;
+                    b[colB2 + i] = x2;
+                    b[colB3 + i] = x3;
+                }
+
             } else {
-                // op(A) is lower triangular – backward, from the last column
-                for (int j = n - 1; j >= 0; j--) {
-                    int colB = rowB + j * ldb;
-                    int after = n - j - 1;
-                    if (after > 0) {
-                        GEMV.JVM.invoke(false, m, after, -ONE, b, rowB + (j + 1) * ldb, ldb, a, offsetA + (j + 1) * incK + j * incJ, incK, ONE, b, colB, 1);
+
+                for (int solved = 0; solved < n; solved++) {
+
+                    int j = forward ? solved : n - 1 - solved;
+                    int colB = offsetB + j * ldb;
+
+                    for (int k = forward ? 0 : j + 1, limit = forward ? j : n; k < limit; k++) {
+                        int colX = offsetB + k * ldb;
+                        double akj = a[offsetA + k * incK + j * incJ];
+                        for (int i = 0; i < m; i++) {
+                            b[colB + i] = GEMM.JVM.fma(-akj, b[colX + i], b[colB + i]);
+                        }
                     }
+
                     if (!unitDiagonal) {
                         SCAL.scale(b, colB, colB + m, ONE / a[offsetA + j + j * lda]);
                     }
@@ -360,6 +324,117 @@ public abstract class TRSM implements BLAS3 {
                 JVM.invokeLeft(upper, transposeA, unitDiagonal, m, n, a, offsetA, lda, b, offsetB, ldb);
             } else {
                 JVM.invokeRight(upper, transposeA, unitDiagonal, m, n, a, offsetA, lda, b, offsetB, ldb);
+            }
+        }
+
+        /**
+         * Solves A*X = B, A m-by-m lower triangular and not transposed, for the columns {@code first} to
+         * {@code limit - 1} of X. Recursive: the first half of the rows of X are solved for, the other rows
+         * of B updated with them by {@link GEMM}, and then those are solved for. Ends with 4 rows.
+         */
+        static void solveLowerColumns(final boolean unitDiagonal, final int m, final int first, final int limit, final double[] a, final int offsetA,
+                final int lda, final double[] b, final int offsetB, final int ldb) {
+
+            if (m > 4) {
+
+                int k = Math.max(1, m / 8) * 4;
+
+                JVM.solveLowerColumns(unitDiagonal, k, first, limit, a, offsetA, lda, b, offsetB, ldb);
+                GEMM.JVM.invokeNN(m - k, first, limit, k, NEG, a, offsetA + k, lda, b, offsetB, ldb, ONE, b, offsetB + k, ldb);
+                JVM.solveLowerColumns(unitDiagonal, m - k, first, limit, a, offsetA + k + k * lda, lda, b, offsetB + k, ldb);
+
+            } else if (m == 4) {
+
+                int colA1 = offsetA + lda;
+                int colA2 = colA1 + lda;
+                int colA3 = colA2 + lda;
+
+                double a10 = a[offsetA + 1], a20 = a[offsetA + 2], a30 = a[offsetA + 3];
+                double a21 = a[colA1 + 2], a31 = a[colA1 + 3], a32 = a[colA2 + 3];
+
+                for (int j = first; j < limit; j++) {
+
+                    int colB = offsetB + j * ldb;
+
+                    double x0 = b[colB];
+                    if (!unitDiagonal) {
+                        b[colB] = x0 /= a[offsetA];
+                    }
+                    double x1 = GEMM.JVM.fma(-a10, x0, b[colB + 1]);
+                    if (!unitDiagonal) {
+                        x1 /= a[colA1 + 1];
+                    }
+                    double x2 = GEMM.JVM.fma(-a21, x1, GEMM.JVM.fma(-a20, x0, b[colB + 2]));
+                    if (!unitDiagonal) {
+                        x2 /= a[colA2 + 2];
+                    }
+                    double x3 = GEMM.JVM.fma(-a32, x2, GEMM.JVM.fma(-a31, x1, GEMM.JVM.fma(-a30, x0, b[colB + 3])));
+                    if (!unitDiagonal) {
+                        x3 /= a[colA3 + 3];
+                    }
+
+                    b[colB + 1] = x1;
+                    b[colB + 2] = x2;
+                    b[colB + 3] = x3;
+                }
+
+            } else {
+
+                for (int j = first; j < limit; j++) {
+
+                    int colB = offsetB + j * ldb;
+
+                    for (int k = 0; k < m; k++) {
+
+                        int colA = offsetA + k * lda;
+
+                        double x = b[colB + k];
+                        if (!unitDiagonal) {
+                            b[colB + k] = x /= a[colA + k];
+                        }
+
+                        for (int i = k + 1; i < m; i++) {
+                            b[colB + i] = GEMM.JVM.fma(-x, a[colA + i], b[colB + i]);
+                        }
+                    }
+                }
+            }
+        }
+
+        /**
+         * Solves A<sup>T</sup>*X = B, A m-by-m lower triangular and its diagonal not unit, for the columns
+         * {@code first} to {@code limit - 1} of X. Recursive, as
+         * {@link #solveLowerColumns(boolean, int, int, int, double[], int, int, double[], int, int)}, but
+         * from the last rows of X.
+         */
+        static void solveLowerTransposedColumns(final int m, final int first, final int limit, final double[] a, final int offsetA, final int lda,
+                final double[] b, final int offsetB, final int ldb) {
+
+            if (m > 4) {
+
+                int k = Math.max(1, m / 8) * 4;
+
+                JVM.solveLowerTransposedColumns(m - k, first, limit, a, offsetA + k + k * lda, lda, b, offsetB + k, ldb);
+                GEMM.JVM.invokeTN(k, first, limit, m - k, NEG, a, offsetA + k, lda, b, offsetB + k, ldb, ONE, b, offsetB, ldb);
+                JVM.solveLowerTransposedColumns(k, first, limit, a, offsetA, lda, b, offsetB, ldb);
+
+            } else {
+
+                for (int j = first; j < limit; j++) {
+
+                    int colB = offsetB + j * ldb;
+
+                    for (int i = m - 1; i >= 0; i--) {
+
+                        int colA = offsetA + i * lda;
+
+                        double x = b[colB + i];
+                        for (int k = i + 1; k < m; k++) {
+                            x = GEMM.JVM.fma(-a[colA + k], b[colB + k], x);
+                        }
+                        b[colB + i] = x / a[colA + i];
+                    }
+                }
             }
         }
 
@@ -451,7 +526,7 @@ public abstract class TRSM implements BLAS3 {
     private static final double NATIVE_THRESHOLD = 512;
 
     /**
-     * The number of rows (left) or columns (right) of B in each block of the Java implementation.
+     * The number of rows of B in each block of the Java implementation, with op(A) on the left.
      */
     static int BLOCK_SIZE = 256;
 
@@ -468,9 +543,9 @@ public abstract class TRSM implements BLAS3 {
     static double OFF_HEAP_THRESHOLD = 3E9;
 
     /**
-     * The Java implementation solves for each block on the diagonal in parallel, splitting the columns (left)
-     * or rows (right) of B, when the number of multiply-adds is larger than this cubed. Each part then gets
-     * more than half of that.
+     * The Java implementation is multi-threaded, splitting the columns (left) or rows (right) of B, when the
+     * number of multiply-adds – for each block on the diagonal (left), or all of them (right) – is larger
+     * than this cubed. Each part then gets more than half of that.
      */
     static int THRESHOLD = 48;
 

@@ -393,6 +393,55 @@ public class SparseLUTest extends MatrixDecompositionTests {
     }
 
     /**
+     * The drop tolerance follows the scale of the matrix, so scaling the matrix and the right-hand side does
+     * not change the solution. With a fixed tolerance of 1e-14 the fill-in of the two smallest scales is
+     * dropped, and the solutions are wrong without any indication of that.
+     */
+    @Test
+    public void testFactorWithScaledMatrix() {
+
+        int dim = 100;
+
+        for (double scale : new double[] { 1E6, ONE, 1E-6, 1E-13, 1E-30 }) {
+
+            Random random = new Random(5678L);
+
+            R064CSC csc = SparseLUTest.makeDiagonallyDominant(dim, random).toCSC();
+            R064CSC.scale(csc, scale);
+
+            int[] selection = new int[dim];
+            R064Store body = R064Store.FACTORY.make(dim, dim);
+            for (int j = 0; j < dim; j++) {
+                selection[j] = j;
+                body.fillColumn(j, csc.sliceColumn(j));
+            }
+
+            R064Store expected = R064Store.FACTORY.make(dim, 1);
+            for (int i = 0; i < dim; i++) {
+                expected.set(i, 0, ONE + random.nextDouble());
+            }
+
+            SparseLU decomposition = new SparseLU();
+            TestUtils.assertTrue(decomposition.factor(csc, selection));
+            TestUtils.assertTrue(decomposition.isSolvable());
+
+            for (int j = 0; j < 20; j++) {
+
+                double[] solution = body.multiply(expected).toRawCopy1D();
+                decomposition.ftran(solution);
+                TestUtils.assertEquals(expected, R064Store.FACTORY.column(solution), ACCURACY);
+
+                double[] transposed = body.transpose().multiply(expected).toRawCopy1D();
+                decomposition.btran(transposed);
+                TestUtils.assertEquals(expected, R064Store.FACTORY.column(transposed), ACCURACY);
+
+                TestUtils.assertTrue(decomposition.updateColumn(j, csc, dim + j));
+                body.fillColumn(j, csc.sliceColumn(dim + j));
+            }
+        }
+    }
+
+    /**
      * Factorise a selection of columns, and then repeatedly: solve for an entering column and for a unit
      * vector with the sparse solves, and replace a column reusing their partial results. Every solve is
      * verified against the explicitly formed matrix.

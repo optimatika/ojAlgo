@@ -32,20 +32,21 @@ import org.ojalgo.matrix.operation.BLASLevel3Test.Storage;
 
 /**
  * The LAPACK operations ({@link GEBRD}, {@link GEQRF}, {@link GESDD}, {@link GETRF}, {@link GETRS},
- * {@link ORGBR}, {@link ORGQR}, {@link ORGTR}, {@link ORMQR}, {@link POTRF}, {@link POTRI}, {@link POTRS},
- * {@link SYEVD}, {@link SYTRD} and {@link TRTRS}) against their definitions: the factors multiplied back, and
- * any row interchanges undone, give the original matrix; the solution multiplied by the matrix (or its
- * transpose) gives the right hand side; the inverse multiplied by the matrix gives the identity; the
- * eigenvectors are orthonormal, and A*Z = Z*diag(w); the singular vectors are orthonormal, and U*diag(s)*V^T
- * is the original matrix. The orthogonal Q of a QR factorisation, or of a tridiagonal, Hessenberg or
- * bidiagonal reduction (and P of the latter), is formed in the test by applying the reflectors to the
- * identity, and compared with what {@link ORGQR}, {@link ORGTR}, {@link ORGHR} or {@link ORGBR} generates and
- * with how {@link ORMQR} multiplies. Matrices with offsets and padding as well as matrices filling their
- * arrays exactly. Each case is run through the pure Java implementation, the dispatching {@code invoke}, and
- * the native implementation(s) when there is one (run with {@code --enable-native-access=ojalgo,ALL-UNNAMED}
- * to include it). Elements outside the matrices, and outside the range of the pivots, must be left untouched,
- * and inputs must not change. For the symmetric positive definite matrices, the triangle that is not
- * referenced is filled with NaN.
+ * {@link LASQ1}, {@link ORGBR}, {@link ORGQR}, {@link ORGTR}, {@link ORMQR}, {@link POTRF}, {@link POTRI},
+ * {@link POTRS}, {@link SYEVD}, {@link SYTRD} and {@link TRTRS}) against their definitions: the factors
+ * multiplied back, and any row interchanges undone, give the original matrix; the solution multiplied by the
+ * matrix (or its transpose) gives the right hand side; the inverse multiplied by the matrix gives the
+ * identity; the eigenvectors are orthonormal, and A*Z = Z*diag(w); the singular vectors are orthonormal, and
+ * U*diag(s)*V^T is the original matrix; the singular values of a bidiagonal matrix are the same with
+ * {@link LASQ1} as with {@link BDSQR}. The orthogonal Q of a QR factorisation, or of a tridiagonal,
+ * Hessenberg or bidiagonal reduction (and P of the latter), is formed in the test by applying the reflectors
+ * to the identity, and compared with what {@link ORGQR}, {@link ORGTR}, {@link ORGHR} or {@link ORGBR}
+ * generates and with how {@link ORMQR} multiplies. Matrices with offsets and padding as well as matrices
+ * filling their arrays exactly. Each case is run through the pure Java implementation, the dispatching
+ * {@code invoke}, and the native implementation(s) when there is one (run with
+ * {@code --enable-native-access=ojalgo,ALL-UNNAMED} to include it). Elements outside the matrices, and
+ * outside the range of the pivots, must be left untouched, and inputs must not change. For the symmetric
+ * positive definite matrices, the triangle that does not hold the matrix is filled with NaN.
  */
 public class LAPACKTest {
 
@@ -57,7 +58,7 @@ public class LAPACKTest {
      * multi-threaded.
      */
     private static final int[][] SIZES = { { 1, 1 }, { 1, 6 }, { 6, 1 }, { 3, 3 }, { 7, 4 }, { 4, 7 }, { 17, 17 }, { 30, 25 }, { 25, 30 }, { 60, 45 },
-            { 45, 60 }, { 80, 80 }, { 270, 260 } };
+            { 45, 60 }, { 80, 80 }, { 128, 128 }, { 5, 90 }, { 90, 5 }, { 270, 260 } };
     /**
      * m, n with m >= n, for GEBRD and ORGBR – the larger ones pass the native thresholds, and the largest
      * makes the Java implementations multi-threaded.
@@ -70,15 +71,16 @@ public class LAPACKTest {
      */
     private static final int[] SIZES_GEEV = { 1, 2, 3, 7, 17, 40, 150 };
     /**
-     * n, for GETRS with B = I – the larger ones pass the native threshold, and the largest makes the Java
-     * implementation multi-threaded.
+     * n, for GETRS with B = I – the larger ones pass the native threshold, those close to a multiple of 64
+     * are inverted in native memory, and the largest makes the Java implementation multi-threaded.
      */
-    private static final int[] SIZES_IDENTITY = { 1, 2, 7, 17, 40, 80 };
+    private static final int[] SIZES_IDENTITY = { 1, 2, 7, 17, 40, 62, 64, 65, 80 };
     /**
-     * n, for POTRS with B = I – the dispatching invokeIdentity inverts with POTRI up to 75, and solves for
-     * the columns (multi-threaded) above that.
+     * n, for POTRI, and POTRS with B = I – the larger ones pass the native threshold, and the largest is
+     * inverted in a copy by the native implementation. Without native code the dispatching invokeIdentity
+     * inverts with POTRI up to 75, and solves for the columns (multi-threaded) above that.
      */
-    private static final int[] SIZES_IDENTITY_SPD = { 1, 2, 7, 17, 40, 75, 76, 150 };
+    private static final int[] SIZES_IDENTITY_SPD = { 1, 2, 4, 7, 8, 17, 40, 75, 76, 150, 256 };
     /**
      * m, k, nrhs, for ORMQR – the largest makes the Java implementation multi-threaded.
      */
@@ -93,12 +95,12 @@ public class LAPACKTest {
      * n, for POTRF – the larger ones pass the native threshold, and the largest makes the Java implementation
      * multi-threaded.
      */
-    private static final int[] SIZES_SPD = { 1, 2, 7, 17, 40, 150 };
+    private static final int[] SIZES_SPD = { 1, 2, 3, 4, 7, 17, 40, 150 };
     /**
-     * n, for SYTRD, ORGTR, GEHRD and ORGHR – the larger ones pass the native thresholds, and the largest
-     * makes the Java implementations multi-threaded.
+     * n, for SYTRD, ORGTR, GEHRD and ORGHR – the larger ones pass the native thresholds, and the sizes where
+     * the Java implementations are blocked. The largest makes the Java implementations multi-threaded.
      */
-    private static final int[] SIZES_SYTRD = { 1, 2, 3, 7, 17, 40, 150, 340 };
+    private static final int[] SIZES_SYTRD = { 1, 2, 3, 7, 17, 34, 40, 65, 129, 150, 340 };
 
     /**
      * Elements of the array outside the rows-by-columns matrix must be unchanged.
@@ -381,6 +383,18 @@ public class LAPACKTest {
             case JAVA   -> GETRF.JVM.invoke(m, n, a.data, a.offset, a.ld, ipiv, offsetIpiv);
             case NATIVE -> GETRF.Native.invoke(m, n, a.data, a.offset, a.ld, ipiv, offsetIpiv);
             default     -> GETRF.invoke(m, n, a.data, a.offset, a.ld, ipiv, offsetIpiv);
+        };
+    }
+
+    private static int invokePOTRF(final Implementation implementation, final boolean upper, final int n, final Storage a) {
+        return switch (implementation) {
+            case JAVA             -> POTRF.JVM.invoke(upper, n, a.data, a.offset, a.ld);
+            case NATIVE, OFF_HEAP -> {
+                try (OffHeapLimits limits = OffHeapLimits.of(implementation)) {
+                    yield POTRF.Native.invoke(upper, n, a.data, a.offset, a.ld);
+                }
+            }
+            default               -> POTRF.invoke(upper, n, a.data, a.offset, a.ld);
         };
     }
 
@@ -1008,6 +1022,24 @@ public class LAPACKTest {
         LAPACKTest.assertSameEigenvalues(message + ", values only", wr, wi, valuesR, valuesI, offset, n);
     }
 
+    /**
+     * The same singular values as {@link BDSQR}, in the same order.
+     */
+    static void doTestLASQ1(final String message, final double[] diagonal, final double[] superdiagonal) {
+
+        double[] expected = diagonal.clone();
+        BDSQR.invoke(expected, superdiagonal.clone(), RotateColumns.NULL, RotateColumns.NULL, ExchangeColumns.NULL, ExchangeColumns.NULL, NegateColumn.NULL);
+
+        double[] actual = diagonal.clone();
+        LASQ1.invoke(actual, superdiagonal.clone());
+
+        for (int i = 0; i < actual.length; i++) {
+            TestUtils.assertTrue(message + " negative", actual[i] >= 0.0);
+            TestUtils.assertTrue(message + " not descending", i == 0 || actual[i - 1] >= actual[i]);
+            TestUtils.assertEquals(message + " " + i, expected[i], actual[i], 1E-14 * expected[0]);
+        }
+    }
+
     static void doTestORGBR(final Implementation implementation, final boolean tight, final boolean q, final boolean full, final int m, final int n) {
 
         int columns = q && full ? m : n;
@@ -1193,11 +1225,7 @@ public class LAPACKTest {
         Storage a = LAPACKTest.newSPD(new Random(n), n, upper, tight);
         double[] original = a.data.clone();
 
-        int info = switch (implementation) {
-            case JAVA   -> POTRF.JVM.invoke(upper, n, a.data, a.offset, a.ld);
-            case NATIVE -> POTRF.Native.invoke(upper, n, a.data, a.offset, a.ld);
-            default     -> POTRF.invoke(upper, n, a.data, a.offset, a.ld);
-        };
+        int info = LAPACKTest.invokePOTRF(implementation, upper, n, a);
 
         String message = "POTRF " + implementation + " tight=" + tight + " upper=" + upper + " " + n;
         TestUtils.assertEquals(message + " info", 0, info);
@@ -1220,36 +1248,35 @@ public class LAPACKTest {
     }
 
     /**
-     * The inverse, in the triangle that held the factor, multiplied by A gives the identity. The other
-     * triangle (NaN), and everything outside A, is left untouched.
+     * The inverse, stored in full and exactly symmetric, multiplied by A gives the identity. Everything
+     * outside A is left untouched.
      */
     static void doTestPOTRI(final Implementation implementation, final boolean tight, final boolean upper, final int n) {
 
         Storage a = LAPACKTest.newSPD(new Random(n), n, upper, tight);
         double[] original = a.data.clone();
         POTRF.JVM.invoke(upper, n, a.data, a.offset, a.ld);
-        double[] factor = a.data.clone();
 
         int info = switch (implementation) {
-            case JAVA -> POTRI.JVM.invoke(upper, n, a.data, a.offset, a.ld);
-            default   -> POTRI.invoke(upper, n, a.data, a.offset, a.ld);
+            case JAVA   -> POTRI.JVM.invoke(upper, n, a.data, a.offset, a.ld);
+            case NATIVE -> POTRI.Native.invoke(upper, n, a.data, a.offset, a.ld);
+            default     -> POTRI.invoke(upper, n, a.data, a.offset, a.ld);
         };
 
         String message = "POTRI " + implementation + " tight=" + tight + " upper=" + upper + " " + n;
         TestUtils.assertEquals(message + " info", 0, info);
 
-        double[] expected = factor.clone();
+        double[] expected = original.clone();
         double[] actual = a.data.clone();
         for (int j = 0; j < n; j++) {
             for (int i = 0; i < n; i++) {
-                if (upper ? i <= j : i >= j) {
-                    double sum = 0.0;
-                    for (int k = 0; k < n; k++) {
-                        sum += LAPACKTest.symmetric(a.data, a, upper, i, k) * LAPACKTest.symmetric(original, a, upper, k, j);
-                    }
-                    expected[a.index(i, j)] = i == j ? 1.0 : 0.0;
-                    actual[a.index(i, j)] = sum;
+                TestUtils.assertTrue(message + " not symmetric", Double.compare(a.get(i, j), a.get(j, i)) == 0);
+                double sum = 0.0;
+                for (int k = 0; k < n; k++) {
+                    sum += a.get(i, k) * LAPACKTest.symmetric(original, a, upper, k, j);
                 }
+                expected[a.index(i, j)] = i == j ? 1.0 : 0.0;
+                actual[a.index(i, j)] = sum;
             }
         }
         BLASLevel3Test.assertArray(message, expected, actual);
@@ -1660,6 +1687,40 @@ public class LAPACKTest {
         BLASLevel3Test.assertArray(message, rhs, actual);
     }
 
+    /**
+     * With any one element of the bidiagonal matrix NaN or infinite all the singular values are NaN, and
+     * there are no rotations.
+     */
+    @Test
+    public void testBDSQRNotFinite() {
+
+        int n = 5;
+
+        for (double value : new double[] { Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY }) {
+            for (double other : new double[] { 0.0, 1.0 }) {
+                for (int index = 0; index < 2 * n - 1; index++) {
+
+                    double[] d = new double[n];
+                    double[] e = new double[n];
+                    Arrays.fill(d, other);
+                    Arrays.fill(e, 0, n - 1, other);
+                    if (index < n) {
+                        d[index] = value;
+                    } else {
+                        e[index - n] = value;
+                    }
+
+                    RotateColumns rotations = (low, high, cos, sin) -> TestUtils.fail("Rotation");
+                    BDSQR.invoke(d, e, rotations, rotations, ExchangeColumns.NULL, ExchangeColumns.NULL, NegateColumn.NULL);
+
+                    for (double singular : d) {
+                        TestUtils.assertTrue("BDSQR " + value + " at " + index, Double.isNaN(singular));
+                    }
+                }
+            }
+        }
+    }
+
     @Test
     public void testGEBRD() {
         for (Implementation implementation : Implementation.values()) {
@@ -1874,6 +1935,89 @@ public class LAPACKTest {
         }
     }
 
+    /**
+     * With any one element NaN or infinite, everything that is computed is NaN (and nothing else is changed).
+     */
+    @Test
+    public void testGESDDNotFinite() {
+        for (double value : new double[] { Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY }) {
+            for (int[] size : new int[][] { { 1, 1 }, { 2, 2 }, { 3, 5 }, { 7, 4 }, { 20, 20 }, { 130, 120 } }) {
+                for (boolean vectors : BOOLEANS) {
+
+                    int m = size[0];
+                    int n = size[1];
+                    int k = Math.min(m, n);
+
+                    for (int index = 0; index < m * n; index += Math.max(1, m * n / 20)) {
+
+                        Storage a = new Storage(new Random(m), m, n, false);
+                        Storage u = new Storage(new Random(m), m, k, false);
+                        Storage v = new Storage(new Random(n), n, k, false);
+                        double[] beforeU = u.data.clone();
+                        double[] beforeV = v.data.clone();
+                        double[] s = new double[k];
+
+                        a.data[a.index(index % m, index / m)] = value;
+
+                        int info = GESDD.invoke(vectors, false, m, n, a.data, a.offset, a.ld, s, 0, u.data, u.offset, u.ld, v.data, v.offset, v.ld);
+
+                        String message = "GESDD " + value + " at " + index + " vectors=" + vectors + " " + m + "x" + n;
+                        TestUtils.assertEquals(message, 0, info);
+                        for (int j = 0; j < k; j++) {
+                            TestUtils.assertTrue(message + " s", Double.isNaN(s[j]));
+                            for (int i = 0; vectors && i < m; i++) {
+                                TestUtils.assertTrue(message + " U", Double.isNaN(u.get(i, j)));
+                            }
+                            for (int i = 0; vectors && i < n; i++) {
+                                TestUtils.assertTrue(message + " V", Double.isNaN(v.get(i, j)));
+                            }
+                        }
+                        LAPACKTest.assertOutsideUnchanged(message + " U", beforeU, u, m, vectors ? k : 0);
+                        LAPACKTest.assertOutsideUnchanged(message + " V", beforeV, v, n, vectors ? k : 0);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * The Java implementation, multi-threaded, with the thresholds lowered so that it splits at test sizes.
+     */
+    @Test
+    public void testGESDDParallel() {
+
+        int thresholdB = GEBRD.THRESHOLD;
+        int thresholdQ = GEQRF.THRESHOLD;
+        int thresholdM = GEMM.THRESHOLD;
+        int thresholdV = GEMV.THRESHOLD;
+        int thresholdZ = RotationBatch.THRESHOLD;
+
+        try {
+
+            GEBRD.THRESHOLD = 6;
+            GEQRF.THRESHOLD = 6;
+            GEMM.THRESHOLD = 6;
+            GEMV.THRESHOLD = 6;
+            RotationBatch.THRESHOLD = 6;
+
+            for (boolean tight : BOOLEANS) {
+                for (int[] size : new int[][] { { 7, 7 }, { 21, 17 }, { 65, 65 }, { 70, 131 }, { 150, 131 } }) {
+                    LAPACKTest.doTestGEBRD(Implementation.JAVA, tight, Math.max(size[0], size[1]), Math.min(size[0], size[1]));
+                    for (boolean vectors : BOOLEANS) {
+                        LAPACKTest.doTestGESDD(Implementation.JAVA, tight, vectors, false, size[0], size[1]);
+                    }
+                }
+            }
+
+        } finally {
+            GEBRD.THRESHOLD = thresholdB;
+            GEQRF.THRESHOLD = thresholdQ;
+            GEMM.THRESHOLD = thresholdM;
+            GEMV.THRESHOLD = thresholdV;
+            RotationBatch.THRESHOLD = thresholdZ;
+        }
+    }
+
     @Test
     public void testGESDDArgumentChecks() {
 
@@ -1924,6 +2068,29 @@ public class LAPACKTest {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * The multi-threaded Java implementation, with the threshold lowered so that it splits at test sizes.
+     */
+    @Test
+    public void testGETRFParallel() {
+
+        int threshold = GEMM.THRESHOLD;
+
+        try {
+
+            GEMM.THRESHOLD = 6;
+
+            for (boolean tight : BOOLEANS) {
+                for (int[] size : SIZES) {
+                    LAPACKTest.doTestGETRF(Implementation.JAVA, tight, size[0], size[1]);
+                }
+            }
+
+        } finally {
+            GEMM.THRESHOLD = threshold;
         }
     }
 
@@ -2139,6 +2306,104 @@ public class LAPACKTest {
     }
 
     @Test
+    public void testLASQ1() {
+        for (int n : new int[] { 1, 2, 3, 4, 7, 17, 40, 150 }) {
+
+            Random random = new Random(n);
+            double[] uniform = new double[n];
+            double[] increasing = new double[n];
+            double[] decreasing = new double[n];
+            double[] equal = new double[n];
+            double[] exponential = new double[n];
+            double[] normal = new double[n];
+            double[] withZeros = new double[n];
+
+            for (int i = 0; i < n; i++) {
+                uniform[i] = random.nextDouble();
+                increasing[i] = Math.pow(10.0, 10.0 * (i + 1 - n) / n);
+                decreasing[i] = Math.pow(10.0, -10.0 * i / n);
+                equal[i] = 1.0;
+                exponential[i] = Math.exp(-30.0 * random.nextDouble());
+                normal[i] = random.nextGaussian();
+                withZeros[i] = i % 4 == 1 ? 0.0 : random.nextGaussian();
+            }
+
+            double[][] diagonals = { uniform, increasing, decreasing, equal, exponential, normal, withZeros };
+
+            for (int k = 0; k < diagonals.length; k++) {
+                for (int l = 0; l < diagonals.length; l++) {
+                    double[] e = diagonals[l].clone();
+                    e[n - 1] = 0.0;
+                    LAPACKTest.doTestLASQ1("LASQ1 " + n + " " + k + " " + l, diagonals[k], e);
+                }
+            }
+
+            // Diagonal, and with no diagonal
+            LAPACKTest.doTestLASQ1("LASQ1 diagonal " + n, normal, new double[n]);
+            double[] e = normal.clone();
+            e[n - 1] = 0.0;
+            LAPACKTest.doTestLASQ1("LASQ1 superdiagonal " + n, new double[n], e);
+
+            double[] zero = new double[n];
+            LASQ1.invoke(zero, new double[n]);
+            TestUtils.assertTrue("LASQ1 zero " + n, Arrays.equals(new double[n], zero));
+        }
+    }
+
+    @Test
+    public void testLASQ1ArgumentChecks() {
+
+        TestUtils.assertThrows(IllegalArgumentException.class, () -> LASQ1.invoke(new double[4], new double[3]));
+
+        LASQ1.invoke(new double[0], new double[0]);
+
+        // Not finite: there are no singular values
+        for (double value : new double[] { Double.NaN, Double.POSITIVE_INFINITY }) {
+            double[] d = { 1.0, value, 3.0 };
+            LASQ1.invoke(d, new double[] { 1.0, 1.0, 0.0 });
+            for (double singular : d) {
+                TestUtils.assertTrue(Double.isNaN(singular));
+            }
+        }
+    }
+
+    /**
+     * Scaled to where the squares of the elements overflow or underflow: the singular values are scaled the
+     * same way.
+     */
+    @Test
+    public void testLASQ1Scaled() {
+
+        int n = 17;
+
+        Random random = new Random(n);
+        double[] d = new double[n];
+        double[] e = new double[n];
+        for (int i = 0; i < n; i++) {
+            d[i] = random.nextGaussian();
+            e[i] = i + 1 < n ? random.nextGaussian() : 0.0;
+        }
+
+        double[] expected = d.clone();
+        LASQ1.invoke(expected, e.clone());
+
+        for (double scale : new double[] { 1E-300, 1E-154, 1E154, 1E300 }) {
+
+            double[] actual = new double[n];
+            double[] work = new double[n];
+            for (int i = 0; i < n; i++) {
+                actual[i] = scale * d[i];
+                work[i] = scale * e[i];
+            }
+            LASQ1.invoke(actual, work);
+
+            for (int i = 0; i < n; i++) {
+                TestUtils.assertEquals("LASQ1 scale " + scale + " " + i, expected[i], actual[i] / scale, 1E-14 * expected[0]);
+            }
+        }
+    }
+
+    @Test
     public void testORGBR() {
         for (Implementation implementation : Implementation.values()) {
             if (LAPACKTest.isAvailable(implementation, ORGBR.NATIVE, false)) {
@@ -2341,7 +2606,7 @@ public class LAPACKTest {
     @Test
     public void testPOTRF() {
         for (Implementation implementation : Implementation.values()) {
-            if (LAPACKTest.isAvailable(implementation, POTRF.NATIVE, false)) {
+            if (LAPACKTest.isAvailable(implementation, POTRF.NATIVE, true)) {
                 for (boolean tight : BOOLEANS) {
                     for (boolean upper : BOOLEANS) {
                         for (int n : SIZES_SPD) {
@@ -2367,6 +2632,9 @@ public class LAPACKTest {
         if (POTRF.NATIVE) {
             // Detected before the native function is called
             TestUtils.assertThrows(IndexOutOfBoundsException.class, () -> POTRF.Native.invoke(false, 4, new double[15], 0, 4));
+            try (OffHeapLimits limits = OffHeapLimits.of(Implementation.OFF_HEAP)) {
+                TestUtils.assertThrows(IndexOutOfBoundsException.class, () -> POTRF.Native.invoke(false, 4, new double[15], 0, 4));
+            }
         }
     }
 
@@ -2376,18 +2644,14 @@ public class LAPACKTest {
     @Test
     public void testPOTRFNotPositiveDefinite() {
         for (Implementation implementation : Implementation.values()) {
-            if (LAPACKTest.isAvailable(implementation, POTRF.NATIVE, false)) {
+            if (LAPACKTest.isAvailable(implementation, POTRF.NATIVE, true)) {
                 for (boolean upper : BOOLEANS) {
                     for (int n : new int[] { 12, 60 }) {
 
                         Storage a = LAPACKTest.newSPD(new Random(n), n, upper, false);
                         a.set(3, 3, -n * n);
 
-                        int info = switch (implementation) {
-                            case JAVA   -> POTRF.JVM.invoke(upper, n, a.data, a.offset, a.ld);
-                            case NATIVE -> POTRF.Native.invoke(upper, n, a.data, a.offset, a.ld);
-                            default     -> POTRF.invoke(upper, n, a.data, a.offset, a.ld);
-                        };
+                        int info = LAPACKTest.invokePOTRF(implementation, upper, n, a);
 
                         TestUtils.assertEquals("POTRF " + implementation + " upper=" + upper + " " + n, 4, info);
                     }
@@ -2396,13 +2660,42 @@ public class LAPACKTest {
         }
     }
 
+    /**
+     * The multi-threaded Java implementation, with the thresholds of the operations it calls lowered so that
+     * they split at test sizes.
+     */
+    @Test
+    public void testPOTRFParallel() {
+
+        int thresholdGEMM = GEMM.THRESHOLD;
+        int thresholdTRSM = TRSM.THRESHOLD;
+
+        try {
+
+            GEMM.THRESHOLD = 2;
+            TRSM.THRESHOLD = 2;
+
+            for (boolean tight : BOOLEANS) {
+                for (boolean upper : BOOLEANS) {
+                    for (int n : new int[] { 7, 17, 40, 75 }) {
+                        LAPACKTest.doTestPOTRF(Implementation.JAVA, tight, upper, n);
+                    }
+                }
+            }
+
+        } finally {
+            GEMM.THRESHOLD = thresholdGEMM;
+            TRSM.THRESHOLD = thresholdTRSM;
+        }
+    }
+
     @Test
     public void testPOTRI() {
         for (Implementation implementation : Implementation.values()) {
-            if (LAPACKTest.isAvailable(implementation, false, false)) {
+            if (LAPACKTest.isAvailable(implementation, POTRI.NATIVE, false)) {
                 for (boolean tight : BOOLEANS) {
                     for (boolean upper : BOOLEANS) {
-                        for (int n : SIZES_SPD) {
+                        for (int n : SIZES_IDENTITY_SPD) {
                             LAPACKTest.doTestPOTRI(implementation, tight, upper, n);
                         }
                     }
@@ -2421,6 +2714,11 @@ public class LAPACKTest {
 
         // Nothing to invert, nothing is accessed
         TestUtils.assertEquals(0, POTRI.invoke(false, 0, new double[0], 0, 1));
+
+        if (POTRI.NATIVE) {
+            // Detected before any native function is called
+            TestUtils.assertThrows(IndexOutOfBoundsException.class, () -> POTRI.Native.invoke(false, 4, new double[15], 0, 4));
+        }
     }
 
     /**
@@ -2495,7 +2793,7 @@ public class LAPACKTest {
 
     /**
      * The inverse, written to a separate matrix, exactly symmetric. The native implementation is reached
-     * through the dispatch, for n larger than 3.
+     * through the dispatch, for n larger than 50.
      */
     @Test
     public void testPOTRSIdentity() {
@@ -2508,6 +2806,57 @@ public class LAPACKTest {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * The multi-threaded Java implementation, with the threshold lowered so that the columns of the inverse
+     * are split at test sizes.
+     */
+    @Test
+    public void testPOTRSIdentityParallel() {
+
+        int threshold = POTRS.THRESHOLD;
+
+        try {
+
+            POTRS.THRESHOLD = 2;
+
+            for (boolean tight : BOOLEANS) {
+                for (boolean upper : BOOLEANS) {
+                    for (int n : new int[] { 3, 7, 17, 40, 75 }) {
+                        LAPACKTest.doTestPOTRSIdentity(Implementation.JAVA, tight, upper, n);
+                    }
+                }
+            }
+
+        } finally {
+            POTRS.THRESHOLD = threshold;
+        }
+    }
+
+    /**
+     * With a zero on the diagonal of the factor there is no inverse, and the result is not finite.
+     */
+    @Test
+    public void testPOTRSIdentitySingular() {
+        for (boolean upper : BOOLEANS) {
+            for (int n : new int[] { 1, 12, 60, 80 }) {
+
+                Random random = new Random(n);
+
+                Storage a = LAPACKTest.newSPD(random, n, upper, false);
+                POTRF.JVM.invoke(upper, n, a.data, a.offset, a.ld);
+                a.set(n / 2, n / 2, 0.0);
+                double[] factor = a.data.clone();
+
+                Storage x = new Storage(random, n, n, false);
+                POTRS.invokeIdentity(upper, n, a.data, a.offset, a.ld, x.data, x.offset, x.ld);
+
+                String message = "POTRS identity, singular, upper=" + upper + " " + n;
+                BLASLevel3Test.assertUnchanged(message, factor, a.data);
+                TestUtils.assertFalse(message, Double.isFinite(x.get(n / 2, n / 2)));
             }
         }
     }
@@ -2597,6 +2946,46 @@ public class LAPACKTest {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * More plane rotations than the Java implementation collects before it applies them.
+     */
+    @Test
+    public void testSYEVDLarge() {
+        LAPACKTest.doTestSYEVD(Implementation.JAVA, false, true, false, 600);
+    }
+
+    /**
+     * The multi-threaded Java implementation, with the thresholds lowered so that it splits at test sizes.
+     */
+    @Test
+    public void testSYEVDParallel() {
+
+        int thresholdQ = GEQRF.THRESHOLD;
+        int thresholdT = SYTRD.THRESHOLD;
+        int thresholdZ = RotationBatch.THRESHOLD;
+
+        try {
+
+            GEQRF.THRESHOLD = 6;
+            SYTRD.THRESHOLD = 6;
+            RotationBatch.THRESHOLD = 6;
+
+            for (boolean tight : BOOLEANS) {
+                for (int n : new int[] { 7, 40, 65, 131, 150 }) {
+                    LAPACKTest.doTestSYTRD(Implementation.JAVA, tight, n);
+                    for (boolean vectors : BOOLEANS) {
+                        LAPACKTest.doTestSYEVD(Implementation.JAVA, tight, vectors, false, n);
+                    }
+                }
+            }
+
+        } finally {
+            GEQRF.THRESHOLD = thresholdQ;
+            SYTRD.THRESHOLD = thresholdT;
+            RotationBatch.THRESHOLD = thresholdZ;
         }
     }
 
