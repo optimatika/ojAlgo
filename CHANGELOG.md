@@ -71,6 +71,10 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 - `Normal1D.doubleValue()` returned NaN for other variables when one of them had zero variance.
 - `StationaryNormalProcess.simulate(int, int, double)` started each realisation with the variance the previous one ended with, rather than the current variance of the ARCH or GARCH model, and left the model changed. With a current variance of 0.74, and a long term variance of 0.1, the first step had the variance 0.1.
 
+#### org.ojalgo.series
+
+- `SeriesInterpolator.getCombination(Comparable)` interpolated between the closest key below and the largest of all keys above, rather than the closest above – e.g. with the keys 1, 2, 5 and 10, and the values 1, 4, 25 and 100, the key 1.5 gave 6.5 rather than 2.5.
+
 ## [58.2.0] – 2026-12-17
 
 ### Added

@@ -30,6 +30,8 @@ import org.ojalgo.TestUtils;
 import org.ojalgo.function.constant.PrimitiveMath;
 import org.ojalgo.random.Uniform;
 import org.ojalgo.series.CalendarDateSeries;
+import org.ojalgo.series.SeriesInterpolator;
+import org.ojalgo.type.CalendarDate;
 import org.ojalgo.type.CalendarDateUnit;
 
 /**
@@ -63,6 +65,25 @@ public class BasicSeriesTest extends FinanceSeriesTests {
         for (int i = 0; i < dim; i++) {
             TestUtils.assertEquals(keys[i], Double.longBitsToDouble(indices[i]));
         }
+    }
+
+    /**
+     * The combination should be calculated from the two closest keys, also when there are more keys above.
+     */
+    @Test
+    public void testInterpolateBetweenClosestKeys() {
+
+        SeriesInterpolator interpolator = new SeriesInterpolator();
+
+        for (double key : new double[] { 1.0, 2.0, 5.0, 10.0 }) {
+            CalendarDateSeries<Double> series = new CalendarDateSeries<Double>(CalendarDateUnit.DAY).name("Series " + key);
+            series.put(new CalendarDate(0L), key * key);
+            interpolator.addSeries(key, series);
+        }
+
+        TestUtils.assertEquals(2.5, interpolator.getCombination(1.5).lastValue().doubleValue());
+        TestUtils.assertEquals(11.0, interpolator.getCombination(3.0).lastValue().doubleValue());
+        TestUtils.assertEquals(55.0, interpolator.getCombination(7.0).lastValue().doubleValue());
     }
 
     @Test
