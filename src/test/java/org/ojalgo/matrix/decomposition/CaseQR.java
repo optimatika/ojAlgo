@@ -295,6 +295,40 @@ public class CaseQR extends MatrixDecompositionTests {
     }
 
     /**
+     * The decomposition should have the precision of the number type, which the rank threshold assumes.
+     */
+    @Test
+    public void testQuadruplePrecision() {
+
+        GenericStore<Quadruple> matrix = GenericStore.R128.make(5, 3);
+        for (int i = 0; i < 5; i++) {
+            for (int j = 0; j < 3; j++) {
+                matrix.set(i, j, 1.0 / (1 + i + j));
+            }
+        }
+
+        QR<Quadruple> decomp = QR.R128.make();
+        decomp.decompose(matrix);
+
+        MatrixStore<Quadruple> mtrxQ = decomp.getQ();
+        MatrixStore<Quadruple> identity = mtrxQ.transpose().multiply(mtrxQ);
+        MatrixStore<Quadruple> product = mtrxQ.multiply(decomp.getR());
+
+        for (int j = 0; j < 3; j++) {
+            for (int i = 0; i < 3; i++) {
+                TestUtils.assertEquals(0.0, identity.get(i, j).subtract(i == j ? 1.0 : 0.0).doubleValue(), 1E-30);
+            }
+            for (int i = 0; i < 5; i++) {
+                TestUtils.assertEquals(0.0, product.get(i, j).subtract(matrix.get(i, j)).doubleValue(), 1E-30);
+            }
+        }
+
+        double[][] singular = { { 1.0, 2.0, 3.0 }, { 4.0, 5.0, 6.0 }, { 7.0, 8.0, 9.0 } };
+        decomp.decompose(GenericStore.R128.rows(singular));
+        TestUtils.assertEquals(2, decomp.getRank());
+    }
+
+    /**
      * R(k,k) is -norm when the column's k:th element is 0, as when it is positive.
      */
     @Test

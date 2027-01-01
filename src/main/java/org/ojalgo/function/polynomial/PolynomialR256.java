@@ -52,7 +52,7 @@ public final class PolynomialR256 extends AbstractPolynomial<BigDecimal, Polynom
     @Override
     public void estimate(final Access1D<?> x, final Access1D<?> y) {
 
-        PolynomialQ128 delegate = new PolynomialQ128(this.degree());
+        PolynomialR128 delegate = new PolynomialR128(this.size() - 1);
 
         delegate.estimate(x, y);
 

@@ -36,7 +36,7 @@ import org.ojalgo.type.context.NumberContext;
 
 abstract class AbstractPolynomial<N extends Comparable<N>, P extends AbstractPolynomial<N, P>> implements PolynomialFunction<N> {
 
-    public static final NumberContext DEGREE_ACCURACY = NumberContext.of(16);
+    public static final NumberContext DEGREE_ACCURACY = NumberContext.ofPrecision(16);
 
     private final BasicArray<N> myCoefficients;
     private transient P myDerivative = null;
@@ -295,5 +295,28 @@ abstract class AbstractPolynomial<N extends Comparable<N>, P extends AbstractPol
     }
 
     abstract P one();
+
+    /**
+     * The coefficients of the product, calculated in double precision.
+     */
+    final double[] product(final PolynomialFunction<N> multiplicand) {
+
+        int leftDeg = this.degree();
+        int righDeg = multiplicand.degree();
+
+        double[] factors = multiplicand.toRawCopy1D();
+        double[] retVal = new double[1 + leftDeg + righDeg];
+
+        for (int l = 0; l <= leftDeg; l++) {
+
+            double left = this.doubleValue(l);
+
+            for (int r = 0; r <= righDeg; r++) {
+                retVal[l + r] += left * factors[r];
+            }
+        }
+
+        return retVal;
+    }
 
 }

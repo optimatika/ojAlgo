@@ -160,20 +160,7 @@ public class Quadruple implements SelfDeclaringScalar<Quadruple> {
     }
 
     public static Quadruple valueOf(final double value) {
-
-        if (!Double.isFinite(value)) {
-            return new Quadruple(value);
-        }
-
-        if (value == Math.rint(value) && Math.abs(value) <= (1L << 53)) {
-            return new Quadruple(value, PrimitiveMath.ZERO);
-        }
-
-        double scaled = value * SPLIT;
-        double base = scaled - (scaled - value);
-        double remainder = value - base;
-
-        return new Quadruple(base, remainder);
+        return new Quadruple(value);
     }
 
     /**
@@ -280,12 +267,7 @@ public class Quadruple implements SelfDeclaringScalar<Quadruple> {
 
     @Override
     public Quadruple add(final double arg) {
-
-        double scaled = arg * SPLIT;
-        double base = scaled - (scaled - arg);
-        double remainder = arg - base;
-
-        return Quadruple.add(myBase, myRemainder, base, remainder);
+        return Quadruple.add(myBase, myRemainder, arg, PrimitiveMath.ZERO);
     }
 
     @Override
@@ -324,12 +306,7 @@ public class Quadruple implements SelfDeclaringScalar<Quadruple> {
 
     @Override
     public Quadruple divide(final double arg) {
-
-        double scaled = arg * SPLIT;
-        double base = scaled - (scaled - arg);
-        double remainder = arg - base;
-
-        return Quadruple.divide(myBase, myRemainder, base, remainder);
+        return Quadruple.divide(myBase, myRemainder, arg, PrimitiveMath.ZERO);
     }
 
     @Override
@@ -428,12 +405,7 @@ public class Quadruple implements SelfDeclaringScalar<Quadruple> {
 
     @Override
     public Quadruple multiply(final double arg) {
-
-        double scaled = arg * SPLIT;
-        double base = scaled - (scaled - arg);
-        double remainder = arg - base;
-
-        return Quadruple.multiply(myBase, myRemainder, base, remainder);
+        return Quadruple.multiply(myBase, myRemainder, arg, PrimitiveMath.ZERO);
     }
 
     @Override
@@ -498,12 +470,7 @@ public class Quadruple implements SelfDeclaringScalar<Quadruple> {
 
     @Override
     public Quadruple subtract(final double arg) {
-
-        double scaled = arg * SPLIT;
-        double base = scaled - (scaled - arg);
-        double remainder = arg - base;
-
-        return Quadruple.add(myBase, myRemainder, -base, -remainder);
+        return Quadruple.add(myBase, myRemainder, -arg, PrimitiveMath.ZERO);
     }
 
     @Override
