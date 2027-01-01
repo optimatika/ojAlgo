@@ -26,14 +26,9 @@ import java.util.List;
 import java.util.Objects;
 
 import org.ojalgo.array.BasicArray;
-import org.ojalgo.data.transform.DiscreteFourierTransform;
 import org.ojalgo.function.constant.BigMath;
-import org.ojalgo.function.constant.ComplexMath;
-import org.ojalgo.function.special.PowerOf2;
 import org.ojalgo.matrix.decomposition.QR;
-import org.ojalgo.matrix.store.GenericStore;
 import org.ojalgo.matrix.store.PhysicalStore;
-import org.ojalgo.scalar.ComplexNumber;
 import org.ojalgo.series.NumberSeries;
 import org.ojalgo.structure.Access1D;
 import org.ojalgo.type.TypeUtils;
@@ -210,46 +205,12 @@ abstract class AbstractPolynomial<N extends Comparable<N>, P extends AbstractPol
 
             return (P) this;
 
-        } else if (power == 2) {
-
-            return this.multiply(this);
-
-        } else if (power == 3) {
-
-            P temp = this.multiply(this);
-
-            return temp.multiply(this);
-
-        } else if (power == 4) {
-
-            P temp = this.multiply(this);
-
-            return temp.multiply(temp);
-
         } else {
 
-            int degree = this.degree();
+            P half = this.power(power / 2);
+            P even = half.multiply(half);
 
-            int newSize = 1 + power * degree;
-
-            int powerOf2 = PowerOf2.smallestNotLessThan(newSize);
-
-            GenericStore<ComplexNumber> work = GenericStore.C128.make(powerOf2, 1);
-            work.fillMatching(myCoefficients);
-
-            DiscreteFourierTransform transformer = DiscreteFourierTransform.newInstance(powerOf2);
-
-            transformer.transform(work, work);
-
-            work.modifyAll(ComplexMath.POWER.parameter(power));
-
-            transformer.inverse(work, work);
-
-            P retVal = this.newInstance(newSize);
-
-            retVal.coefficients().fillMatching(work);
-
-            return retVal;
+            return power % 2 == 0 ? even : even.multiply(this);
         }
     }
 

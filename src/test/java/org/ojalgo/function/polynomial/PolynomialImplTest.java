@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.ojalgo.TestUtils;
 import org.ojalgo.function.constant.PrimitiveMath;
 import org.ojalgo.random.Uniform;
+import org.ojalgo.scalar.RationalNumber;
 import org.ojalgo.structure.Access1D;
 import org.ojalgo.type.context.NumberContext;
 
@@ -124,6 +125,26 @@ public class PolynomialImplTest {
         PolynomialFunction<Double> actual = degree3.power(8);
 
         TestUtils.assertEquals(expected, actual);
+    }
+
+    /**
+     * (x + 100)^8 has coefficients of very different magnitude, and (x + 1/3)^5 should be exact.
+     */
+    @Test
+    public void testPowerAccuracy() {
+
+        PolynomialR064 primitive = PolynomialR064.wrap(100D, 1D).power(8);
+
+        double[] expected = { 1E16, 8E14, 2.8E13, 5.6E11, 7E9, 5.6E7, 2.8E5, 800D, 1D };
+        for (int i = 0; i < expected.length; i++) {
+            TestUtils.assertEquals(expected[i], primitive.doubleValue(i), 1E-14 * expected[i]);
+        }
+
+        PolynomialQ128 rational = PolynomialQ128.wrap(RationalNumber.of(1, 3), RationalNumber.ONE).power(5);
+
+        TestUtils.assertEquals(0, RationalNumber.of(1, 243).compareTo(rational.get(0)));
+        TestUtils.assertEquals(0, RationalNumber.of(5, 81).compareTo(rational.get(1)));
+        TestUtils.assertEquals(0, RationalNumber.of(5, 3).compareTo(rational.get(4)));
     }
 
 }
