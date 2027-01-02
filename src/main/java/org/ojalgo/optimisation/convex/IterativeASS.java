@@ -366,7 +366,9 @@ final class IterativeASS extends ActiveSetSolver {
 
         myRefinementY.fillMatching(solution);
         myRefinementY.modifyMatching(SUBTRACT, this.getSolutionX());
-        if (!(this.estimateNoise(myRefinementY) > ActiveSetSolver.noiseCap(myRefinementY))) {
+        double noise = this.estimateNoise(myRefinementY);
+        double noiseCap = ActiveSetSolver.noiseCap(myRefinementY);
+        if (noise <= noiseCap || Double.isNaN(noise) || Double.isNaN(noiseCap)) {
             return;
         }
 
@@ -376,7 +378,7 @@ final class IterativeASS extends ActiveSetSolver {
         }
 
         double relativeError = myS.resolveFor(myRefinementResidual, myRefinementL);
-        if (!(relativeError < ONE)) {
+        if (relativeError >= ONE || Double.isNaN(relativeError)) {
             if (this.isLogProgress()) {
                 this.log("Refinement not converged {} for residual {}", relativeError, before);
             }

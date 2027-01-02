@@ -266,7 +266,7 @@ abstract class DenseCholesky<N extends Comparable<N>, M extends PhysicalStore<N>
         double diagonal = scalar.convert(column.get(dim)).doubleValue();
         double pivot = diagonal - sumOfSquares;
 
-        if (!(pivot > DEPENDENT * diagonal)) {
+        if (pivot <= DEPENDENT * diagonal || Double.isNaN(pivot)) {
             return false;
         }
 

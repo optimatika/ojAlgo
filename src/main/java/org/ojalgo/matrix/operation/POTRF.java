@@ -80,7 +80,7 @@ public abstract class POTRF implements LAPACK {
         private static int factorise(final int n, final double[] a, final int offsetA, final int incI, final int incJ) {
 
             double pivot = a[offsetA];
-            if (!(pivot > ZERO)) {
+            if (pivot <= ZERO || Double.isNaN(pivot)) {
                 return 1;
             }
             double root0 = Math.sqrt(pivot);
@@ -93,7 +93,7 @@ public abstract class POTRF implements LAPACK {
             double l10 = a[row1] / root0;
             a[row1] = l10;
             pivot = a[row1 + incJ] - l10 * l10;
-            if (!(pivot > ZERO)) {
+            if (pivot <= ZERO || Double.isNaN(pivot)) {
                 return 2;
             }
             double root1 = Math.sqrt(pivot);
@@ -108,7 +108,7 @@ public abstract class POTRF implements LAPACK {
             a[row2] = l20;
             a[row2 + incJ] = l21;
             pivot = a[row2 + 2 * incJ] - l20 * l20 - l21 * l21;
-            if (!(pivot > ZERO)) {
+            if (pivot <= ZERO || Double.isNaN(pivot)) {
                 return 3;
             }
             double root2 = Math.sqrt(pivot);
@@ -125,7 +125,7 @@ public abstract class POTRF implements LAPACK {
             a[row3 + incJ] = l31;
             a[row3 + 2 * incJ] = l32;
             pivot = a[row3 + 3 * incJ] - l30 * l30 - l31 * l31 - l32 * l32;
-            if (!(pivot > ZERO)) {
+            if (pivot <= ZERO || Double.isNaN(pivot)) {
                 return 4;
             }
             a[row3 + 3 * incJ] = Math.sqrt(pivot);
@@ -217,7 +217,8 @@ public abstract class POTRF implements LAPACK {
 
                 int diagonal = offsetA + j + j * lda;
 
-                if (!(a[diagonal].doubleValue() > ZERO)) {
+                double pivot = a[diagonal].doubleValue();
+                if (pivot <= ZERO || Double.isNaN(pivot)) {
                     return j + 1;
                 }
 

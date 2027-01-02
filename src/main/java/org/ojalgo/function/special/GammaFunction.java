@@ -94,7 +94,7 @@ public abstract class GammaFunction {
 
         public static double upper(final double x, final double limit) {
 
-            if (!(limit > Math.abs(x) + ONE)) {
+            if (limit <= Math.abs(x) + ONE || Double.isNaN(limit) || Double.isNaN(x)) {
                 if (x > LARGE_ARGUMENT && limit >= ZERO) {
                     return Math.exp(Logarithmic.gamma(x) + Math.log(Regularized.upper(x, limit)));
                 }

@@ -103,7 +103,7 @@ final class RawCholesky extends RawDecomposition implements Cholesky<Double> {
         double diagonal = column.doubleValue(dim);
         double pivot = diagonal - sumOfSquares;
 
-        if (!(pivot > DEPENDENT * diagonal)) {
+        if (pivot <= DEPENDENT * diagonal || Double.isNaN(pivot)) {
             return false;
         }
 

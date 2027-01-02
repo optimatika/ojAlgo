@@ -278,7 +278,7 @@ public abstract class LASQ1 implements LAPACK {
             for (int i = last - 1; i >= first && term >= HUNDREDTH * a; i--) {
                 term *= e[i] / q[i];
                 a += term;
-                if (!(a < ONE)) {
+                if (a >= ONE || Double.isNaN(a)) {
                     return HALF * pivots.min0;
                 }
             }
@@ -411,7 +411,7 @@ public abstract class LASQ1 implements LAPACK {
                 return;
             }
 
-            if (!(largest <= Double.MAX_VALUE)) {
+            if (!Double.isFinite(largest)) {
                 Arrays.fill(d, NaN);
                 return;
             }

@@ -101,7 +101,7 @@ public abstract class ErrorFunction {
      */
     public static double erfci(final double arg) {
 
-        if (!(arg >= ZERO && arg <= TWO)) {
+        if (arg < ZERO || arg > TWO || Double.isNaN(arg)) {
             return NaN;
         }
 

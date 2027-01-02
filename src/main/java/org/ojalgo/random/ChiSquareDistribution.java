@@ -132,7 +132,7 @@ public class ChiSquareDistribution extends AbstractContinuous {
 
             retVal = current - (error / this.getDensity(current));
 
-            if (!(retVal > lower && retVal < higher)) {
+            if (retVal <= lower || retVal >= higher || Double.isNaN(retVal)) {
                 if (Double.isInfinite(higher)) {
                     retVal = ONE + (TWO * current);
                 } else {
