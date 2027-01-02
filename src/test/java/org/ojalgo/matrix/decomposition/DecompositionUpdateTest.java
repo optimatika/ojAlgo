@@ -395,6 +395,42 @@ public class DecompositionUpdateTest extends MatrixDecompositionTests {
         return new Result(decomposition.getPivotOrder(), decomposition.getL(), decomposition.getU());
     }
 
+    /**
+     * After a refused update the factors can not be used.
+     */
+    private static boolean isAccepted(final UpdateCase updateCase) {
+
+        for (LU<Double> decomposition : List.of(new RawLU(), new DenseLU.R064())) {
+
+            decomposition.decompose(updateCase.originalMatrix);
+
+            if (!decomposition.updateColumn(updateCase.columnIndex, updateCase.newColumn)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * An update may be refused, when a pivot gets too small. With these random matrices that happens to less
+     * than 1 in 1000 sequences, and then there is a new attempt with another sequence.
+     */
+    private static List<UpdateCase> newAcceptedCases(final Supplier<UpdateSequence> supplier) {
+
+        List<UpdateCase> retVal = null;
+        boolean accepted = false;
+
+        for (int attempt = 0; !accepted && attempt < 3; attempt++) {
+            retVal = supplier.get().toIndividualCases();
+            accepted = retVal.stream().allMatch(DecompositionUpdateTest::isAccepted);
+        }
+
+        TestUtils.assertTrue("Updates refused", accepted);
+
+        return retVal;
+    }
+
     private static MatrixStore<Double> newColumn(final R064Store matrix, final int indexOfLastNonzero) {
 
         int m = matrix.getRowDim();
@@ -965,9 +1001,7 @@ public class DecompositionUpdateTest extends MatrixDecompositionTests {
         final int columnIndex1 = columnIndex;
         final MatrixStore<Double> newColumn1 = newColumn;
 
-        // Test the update
-        UpdateCase updateCase = new UpdateCase(originalMatrix, columnIndex1, newColumn1);
-        return updateCase;
+        return new UpdateCase(originalMatrix, columnIndex1, newColumn1);
     }
 
     /**
@@ -994,8 +1028,7 @@ public class DecompositionUpdateTest extends MatrixDecompositionTests {
 
         MatrixStore<Double> transpose = RawStore.wrap(3.0, 1.0, 2.0).transpose();
 
-        UpdateCase updateCase = new UpdateCase(mtrxA, 1, transpose);
-        return updateCase;
+        return new UpdateCase(mtrxA, 1, transpose);
     }
 
     /**
@@ -1483,7 +1516,7 @@ public class DecompositionUpdateTest extends MatrixDecompositionTests {
     @Test
     public void testRandomMatrixUpdate() {
 
-        List<UpdateCase> updateCases = DecompositionUpdateTest.makeRandomMatrixUpdate().toIndividualCases();
+        List<UpdateCase> updateCases = DecompositionUpdateTest.newAcceptedCases(DecompositionUpdateTest::makeRandomMatrixUpdate);
 
         for (UpdateCase updateCase : updateCases) {
             DecompositionUpdateTest.doTest(updateCase);
@@ -1496,7 +1529,7 @@ public class DecompositionUpdateTest extends MatrixDecompositionTests {
     @Test
     public void testSequentialUpdates() {
 
-        List<UpdateCase> updateCases = DecompositionUpdateTest.makeSequentialUpdates().toIndividualCases();
+        List<UpdateCase> updateCases = DecompositionUpdateTest.newAcceptedCases(DecompositionUpdateTest::makeSequentialUpdates);
 
         for (UpdateCase updateCase : updateCases) {
             DecompositionUpdateTest.doTest(updateCase);
