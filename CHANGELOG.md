@@ -44,6 +44,10 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 ### Fixed
 
+#### org.ojalgo.data
+
+- `GeneralisedKMeans`, and with that `FeatureBasedClusterer.newKMeans(..)` and `newAutomatic(..)`, stopped as soon as the centroids moved less than a fixed distance, regardless of the scale of the data. With small distances between the points, like daily returns, that could be after the first iteration – e.g. 0.000 to 0.003 and 0.010 to 0.013 were not separated. It now continues until no point changes cluster, or the maximum number of iterations is reached.
+
 #### org.ojalgo.function
 
 - `ErrorFunction.erfi(double)` summed the first 500 terms of a series that converges slowly when the argument is close to -1 or 1 – e.g. `erfi(0.9999)` gave 2.43 rather than 2.75. `erf(double)` returned exactly -1 or 1 for arguments beyond -4 and 4, and `erfc(double)` lost all its digits before that – e.g. `erfc(5.0)` gave 0.0 rather than 1.5e-12.

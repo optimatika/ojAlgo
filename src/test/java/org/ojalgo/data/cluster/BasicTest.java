@@ -71,4 +71,22 @@ public class BasicTest extends ClusterTests {
         TestUtils.assertTrue(kmeans.contains(cluster2));
     }
 
+    /**
+     * Distances between the points are small, but there are still two distinct clusters.
+     */
+    @Test
+    void testKMeansSmallScale() {
+
+        List<Double> input = List.of(0.000, 0.001, 0.002, 0.003, 0.010, 0.011, 0.012, 0.013);
+
+        GeneralisedKMeans<Double> clusterer = new GeneralisedKMeans<>(points -> new ArrayList<>(List.of(0.000, 0.001)),
+                cluster -> cluster.stream().mapToDouble(Double::doubleValue).average().getAsDouble(), (a, b) -> (a - b) * (a - b));
+
+        List<Set<Double>> clusters = clusterer.cluster(input);
+
+        TestUtils.assertEquals(2, clusters.size());
+        TestUtils.assertTrue(clusters.contains(Set.of(0.000, 0.001, 0.002, 0.003)));
+        TestUtils.assertTrue(clusters.contains(Set.of(0.010, 0.011, 0.012, 0.013)));
+    }
+
 }

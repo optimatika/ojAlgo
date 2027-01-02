@@ -22,14 +22,13 @@
 package org.ojalgo.data.cluster;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.ToDoubleBiFunction;
-
-import org.ojalgo.type.context.NumberContext;
 
 /**
  * Contains the outline of the k-means algorithm, but designed for customisation.
@@ -40,8 +39,6 @@ import org.ojalgo.type.context.NumberContext;
  * </ul>
  */
 public final class GeneralisedKMeans<T> implements ClusteringAlgorithm<T> {
-
-    private static final NumberContext ACCURACY = NumberContext.of(4);
 
     private final Function<Collection<T>, T> myCentroidUpdater;
     private final ToDoubleBiFunction<T, T> myDistanceCalculator;
@@ -79,6 +76,9 @@ public final class GeneralisedKMeans<T> implements ClusteringAlgorithm<T> {
             clusters.add(i, new HashSet<>());
         }
 
+        int[] assignments = new int[input.size()];
+        Arrays.fill(assignments, -1);
+
         int iterations = 0;
         boolean converged = false;
         do {
@@ -89,6 +89,7 @@ public final class GeneralisedKMeans<T> implements ClusteringAlgorithm<T> {
                 cluster.clear();
             }
 
+            int index = 0;
             for (T point : input) {
 
                 int bestCluster = 0;
@@ -103,23 +104,17 @@ public final class GeneralisedKMeans<T> implements ClusteringAlgorithm<T> {
                 }
 
                 clusters.get(bestCluster).add(point);
+
+                converged &= assignments[index] == bestCluster;
+                assignments[index++] = bestCluster;
             }
 
-            Set<T> cluster;
-            T oldCenter;
-            T newCenter;
             for (int i = 0; i < k; i++) {
 
-                cluster = clusters.get(i);
+                Set<T> cluster = clusters.get(i);
 
                 if (!cluster.isEmpty()) {
-
-                    oldCenter = centroids.get(i);
-                    newCenter = myCentroidUpdater.apply(cluster);
-
-                    converged &= ACCURACY.isZero(myDistanceCalculator.applyAsDouble(oldCenter, newCenter));
-
-                    centroids.set(i, newCenter);
+                    centroids.set(i, myCentroidUpdater.apply(cluster));
                 }
             }
 
