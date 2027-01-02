@@ -1373,6 +1373,61 @@ public class DecompositionUpdateTest extends MatrixDecompositionTests {
     }
 
     /**
+     * What is decomposed after a column update, with the same instance, is not affected by that update –
+     * whether it was accepted or not, and also when the size is different.
+     */
+    @Test
+    public void testDecomposeAfterUpdate() {
+
+        for (LU<Double> decomposition : List.of(new RawLU(), new DenseLU.R064(), new SparseLU())) {
+
+            for (int dim : new int[] { 5, 5, 17, 3 }) {
+
+                String name = decomposition.getClass().getName() + " " + dim;
+
+                R064Store matrix = MatrixDecompositionTests.makePivotingSPD(dim);
+                TestUtils.assertTrue(name, decomposition.decompose(matrix));
+
+                TestUtils.assertEquals(name, R064Store.FACTORY.makeIdentity(dim), matrix.multiply(decomposition.getInverse()));
+
+                R064Store rhs = R064Store.FACTORY.makeFilled(dim, 1, Uniform.standard());
+                TestUtils.assertEquals(name, rhs, matrix.multiply(decomposition.getSolution(rhs)));
+
+                R064Store column = R064Store.FACTORY.makeFilled(dim, 1, Uniform.standard());
+                column.add(dim / 3, 0, (double) dim);
+                decomposition.updateColumn(dim / 3, column);
+            }
+        }
+    }
+
+    /**
+     * The sign of the determinant depends on both the row and the column interchanges. Replacing each of the
+     * columns gives both an odd and an even number of column interchanges.
+     */
+    @Test
+    public void testDeterminantAfterUpdate() {
+
+        R064Store original = R064Store.FACTORY.rows(new double[][] { { 4, 1, 0, 2 }, { 1, 5, 2, 0 }, { 6, 2, 7, 1 }, { 0, 3, 1, 8 } });
+        R064Store column = R064Store.FACTORY.column(1, 2, 3, 9);
+
+        for (LU<Double> decomposition : List.of(new RawLU(), new DenseLU.R064(), new SparseLU())) {
+
+            for (int j = 0; j < 4; j++) {
+
+                String name = decomposition.getClass().getName() + " " + j;
+
+                TestUtils.assertTrue(name, decomposition.decompose(original));
+                TestUtils.assertTrue(name, decomposition.updateColumn(j, column));
+
+                R064Store updated = original.copy();
+                updated.fillColumn(j, column);
+
+                TestUtils.assertEquals(name, new RawLU().calculateDeterminant(updated), decomposition.getDeterminant());
+            }
+        }
+    }
+
+    /**
      * Tests updateColumn with ill-conditioned matrices.
      */
     @Test
@@ -1386,6 +1441,9 @@ public class DecompositionUpdateTest extends MatrixDecompositionTests {
     /**
      * The inverse after a column update, when there is a column order as well as a row order. The matrices
      * are both smaller and larger than what it takes to use the native implementation (if there is one).
+     * <p>
+     * An update may be refused, when a pivot gets too small. With these random matrices that happens less
+     * than once in 200 times, and then there is a new attempt with another matrix and column.
      */
     @Test
     public void testInverseAfterUpdate() {
@@ -1399,12 +1457,21 @@ public class DecompositionUpdateTest extends MatrixDecompositionTests {
 
                 String name = decomposition.getClass().getName() + " " + dim;
 
-                R064Store matrix = MatrixDecompositionTests.makePivotingSPD(dim);
-                TestUtils.assertTrue(name, decomposition.decompose(matrix));
+                R064Store matrix = null;
+                R064Store column = null;
+                boolean updated = false;
 
-                R064Store column = R064Store.FACTORY.makeFilled(dim, 1, Uniform.standard());
-                column.add(columnIndex, 0, (double) dim);
-                TestUtils.assertTrue(name, decomposition.updateColumn(columnIndex, column));
+                for (int attempt = 0; !updated && attempt < 3; attempt++) {
+
+                    matrix = MatrixDecompositionTests.makePivotingSPD(dim);
+                    TestUtils.assertTrue(name, decomposition.decompose(matrix));
+
+                    column = R064Store.FACTORY.makeFilled(dim, 1, Uniform.standard());
+                    column.add(columnIndex, 0, (double) dim);
+                    updated = decomposition.updateColumn(columnIndex, column);
+                }
+
+                TestUtils.assertTrue(name, updated);
                 matrix.fillColumn(columnIndex, column);
 
                 PhysicalStore<Double> preallocated = R064Store.FACTORY.makeFilled(dim, dim, Uniform.standard());

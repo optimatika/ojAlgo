@@ -28,8 +28,10 @@ import java.util.Arrays;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntBinaryOperator;
+import java.util.function.ToLongFunction;
 
 import org.ojalgo.ProgrammingError;
+import org.ojalgo.array.BasicArray;
 import org.ojalgo.array.SparseArray;
 import org.ojalgo.array.SparseArray.NonzeroView;
 import org.ojalgo.function.BinaryFunction;
@@ -37,6 +39,7 @@ import org.ojalgo.function.FunctionSet;
 import org.ojalgo.function.UnaryFunction;
 import org.ojalgo.function.VoidFunction;
 import org.ojalgo.function.aggregator.Aggregator;
+import org.ojalgo.function.aggregator.AggregatorFunction;
 import org.ojalgo.scalar.ComplexNumber;
 import org.ojalgo.scalar.Quadruple;
 import org.ojalgo.scalar.Quaternion;
@@ -47,7 +50,6 @@ import org.ojalgo.structure.Access2D;
 import org.ojalgo.structure.ElementView2D;
 import org.ojalgo.structure.Factory2D;
 import org.ojalgo.structure.Mutate1D;
-import org.ojalgo.structure.Mutate2D;
 import org.ojalgo.structure.Structure2D;
 import org.ojalgo.type.NumberDefinition;
 import org.ojalgo.type.context.NumberContext;
@@ -330,6 +332,30 @@ public final class SparseStore<N extends Comparable<N>> extends FactoryStore<N> 
     public void add(final long row, final long col, final double addend) {
         myElements.add(Structure2D.index(myFirsts.length, row, col), addend);
         this.updateNonZeros(row, col);
+    }
+
+    @Override
+    public N aggregateColumn(final long row, final long col, final Aggregator aggregator) {
+
+        if (aggregator != Aggregator.AVERAGE) {
+            return super.aggregateColumn(row, col, aggregator);
+        }
+
+        AggregatorFunction<N> sum = this.physical().aggregator().sum();
+        this.visitColumn(row, col, sum);
+        return sum.toScalar().divide(this.countRows() - row).get();
+    }
+
+    @Override
+    public N aggregateRow(final long row, final long col, final Aggregator aggregator) {
+
+        if (aggregator != Aggregator.AVERAGE) {
+            return super.aggregateRow(row, col, aggregator);
+        }
+
+        AggregatorFunction<N> sum = this.physical().aggregator().sum();
+        this.visitRow(row, col, sum);
+        return sum.toScalar().divide(this.countColumns() - col).get();
     }
 
     @Override
@@ -677,12 +703,8 @@ public final class SparseStore<N extends Comparable<N>> extends FactoryStore<N> 
 
     @Override
     public void reduceColumns(final Aggregator aggregator, final Mutate1D receiver) {
-        if (aggregator == Aggregator.SUM && receiver instanceof Mutate1D.Modifiable) {
-            if (this.isPrimitive()) {
-                this.nonzeros().forEach(element -> ((Mutate2D.Modifiable<?>) receiver).add(element.column(), element.doubleValue()));
-            } else {
-                this.nonzeros().forEach(element -> ((Mutate2D.Modifiable<?>) receiver).add(element.column(), element.get()));
-            }
+        if (aggregator == Aggregator.SUM) {
+            this.supplySums(this.getColDim(), ElementView2D::column, receiver);
         } else {
             super.reduceColumns(aggregator, receiver);
         }
@@ -690,12 +712,8 @@ public final class SparseStore<N extends Comparable<N>> extends FactoryStore<N> 
 
     @Override
     public void reduceRows(final Aggregator aggregator, final Mutate1D receiver) {
-        if (aggregator == Aggregator.SUM && receiver instanceof Mutate1D.Modifiable) {
-            if (this.isPrimitive()) {
-                this.nonzeros().forEach(element -> ((Mutate2D.Modifiable<?>) receiver).add(element.row(), element.doubleValue()));
-            } else {
-                this.nonzeros().forEach(element -> ((Mutate2D.Modifiable<?>) receiver).add(element.row(), element.get()));
-            }
+        if (aggregator == Aggregator.SUM) {
+            this.supplySums(this.getRowDim(), ElementView2D::row, receiver);
         } else {
             super.reduceRows(aggregator, receiver);
         }
@@ -830,6 +848,9 @@ public final class SparseStore<N extends Comparable<N>> extends FactoryStore<N> 
         return new R064CSR(nbRows, nbCols, values, colIndices, rowPointers);
     }
 
+    /**
+     * All the elements that are not stored are visited as one single zero.
+     */
     @Override
     public void visitColumn(final long row, final long col, final VoidFunction<N> visitor) {
 
@@ -840,6 +861,9 @@ public final class SparseStore<N extends Comparable<N>> extends FactoryStore<N> 
         myElements.visitRange(first, limit, visitor);
     }
 
+    /**
+     * All the elements that are not stored are visited as one single zero.
+     */
     @Override
     public void visitRow(final long row, final long col, final VoidFunction<N> visitor) {
         int counter = 0;
@@ -860,6 +884,37 @@ public final class SparseStore<N extends Comparable<N>> extends FactoryStore<N> 
         }
         if (col + counter < this.countColumns()) {
             visitor.accept(0.0);
+        }
+    }
+
+    /**
+     * Sums the elements with the same (row or column) index, and sets the sums on the receiver.
+     */
+    private void supplySums(final int nbSums, final ToLongFunction<ElementView2D<N, ?>> index, final Mutate1D receiver) {
+
+        long limit = Math.min(nbSums, receiver.count());
+
+        if (this.isPrimitive()) {
+
+            double[] sums = new double[nbSums];
+            for (ElementView2D<N, ?> element : this.nonzeros()) {
+                sums[(int) index.applyAsLong(element)] += element.doubleValue();
+            }
+
+            for (int i = 0; i < limit; i++) {
+                receiver.set(i, sums[i]);
+            }
+
+        } else {
+
+            BasicArray<N> sums = this.physical().array().make(nbSums);
+            for (ElementView2D<N, ?> element : this.nonzeros()) {
+                sums.add(index.applyAsLong(element), element.get());
+            }
+
+            for (long i = 0L; i < limit; i++) {
+                receiver.set(i, sums.get(i));
+            }
         }
     }
 

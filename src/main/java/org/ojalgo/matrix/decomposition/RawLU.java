@@ -265,6 +265,9 @@ final class RawLU extends RawDecomposition implements LU<Double> {
         double[][] internalData = this.getInternalData();
 
         double retVal = myPivot.signum();
+        if (myColPivot != null) {
+            retVal *= myColPivot.signum();
+        }
         for (int j = 0; j < n; j++) {
             retVal *= internalData[j][j];
         }
@@ -431,6 +434,7 @@ final class RawLU extends RawDecomposition implements LU<Double> {
         final int n = this.getColDim();
 
         myPivot.reset(m);
+        myColPivot = null;
 
         double[] rowP;
         double[] rowI;

@@ -446,7 +446,12 @@ abstract class DenseLU<N extends Comparable<N>, M extends PhysicalStore<N>> exte
 
         this.getInPlace().visitDiagonal(aggrFunc);
 
-        if (myPivot.signum() < 0) {
+        int signum = myPivot.signum();
+        if (myColPivot != null) {
+            signum *= myColPivot.signum();
+        }
+
+        if (signum < 0) {
             return aggrFunc.toScalar().negate().get();
         } else {
             return aggrFunc.get();
@@ -608,6 +613,7 @@ abstract class DenseLU<N extends Comparable<N>, M extends PhysicalStore<N>> exte
         M tmpInPlace = this.setInPlace(matrix);
 
         myPivot.reset(this.getRowDim());
+        myColPivot = null;
 
         if (pivoting) {
 

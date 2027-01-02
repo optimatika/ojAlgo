@@ -21,9 +21,12 @@
  */
 package org.ojalgo.matrix.store;
 
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.ojalgo.TestUtils;
+import org.ojalgo.array.ArrayR064;
 import org.ojalgo.function.aggregator.Aggregator;
 import org.ojalgo.function.constant.QuadrupleMath;
 import org.ojalgo.matrix.store.SparseStore.Builder;
@@ -243,7 +246,7 @@ public class SparseCase extends NonPhysicalTest {
     }
 
     @Test
-    public void testAggregateAndReduceRows() {
+    public void testAggregateAndReduce() {
 
         SparseStore<Double> sparse = SparseStore.R064.make(3, 4);
         sparse.set(0, 0, 1.0);
@@ -254,13 +257,15 @@ public class SparseCase extends NonPhysicalTest {
 
         PhysicalStore<Double> dense = R064Store.FACTORY.copy(sparse);
 
-        for (Aggregator aggregator : new Aggregator[] { Aggregator.SUM, Aggregator.SUM2, Aggregator.LARGEST, Aggregator.MAXIMUM, Aggregator.MINIMUM }) {
+        for (Aggregator aggregator : Aggregator.values()) {
 
             TestUtils.assertEquals(dense.reduceRows(aggregator).collect(R064Store.FACTORY), sparse.reduceRows(aggregator).collect(R064Store.FACTORY));
+            TestUtils.assertEquals(dense.reduceColumns(aggregator).collect(R064Store.FACTORY), sparse.reduceColumns(aggregator).collect(R064Store.FACTORY));
 
             for (int i = 0; i < 3; i++) {
                 for (int j = 0; j < 4; j++) {
                     TestUtils.assertEquals(dense.aggregateRow(i, j, aggregator), sparse.aggregateRow(i, j, aggregator));
+                    TestUtils.assertEquals(dense.aggregateColumn(i, j, aggregator), sparse.aggregateColumn(i, j, aggregator));
                 }
             }
         }
@@ -280,6 +285,39 @@ public class SparseCase extends NonPhysicalTest {
 
         TestUtils.assertEquals(dense.offsets(2, 0).multiply(other), sparse.offsets(2, 0).multiply(other));
         TestUtils.assertEquals(other.multiply(dense.offsets(0, 2)), other.multiply(sparse.offsets(0, 2)));
+    }
+  
+    /**
+     * The sums replace what was in the receiver, and elements that there are no sums for are left as they
+     * were. The receiver doesn't have to be 2-dimensional.
+     */
+    @Test
+    public void testReduceSumToReceiver() {
+
+        for (SparseStore<?> sparse : List.of(SparseStore.R064.make(3, 2), SparseStore.Q128.make(3, 2))) {
+
+            sparse.set(0, 0, 1.0);
+            sparse.set(0, 1, 2.0);
+            sparse.set(2, 1, 5.0);
+
+            R064Store rowSums = R064Store.FACTORY.make(3, 1);
+            rowSums.fillAll(100.0);
+            sparse.reduceRows(Aggregator.SUM, rowSums);
+            TestUtils.assertEquals(R064Store.FACTORY.column(3, 0, 5), rowSums);
+
+            R064Store columnSums = R064Store.FACTORY.make(1, 2);
+            columnSums.fillAll(100.0);
+            sparse.reduceColumns(Aggregator.SUM, columnSums);
+            TestUtils.assertEquals(R064Store.FACTORY.row(1, 7), columnSums);
+
+            double[] larger = { 100, 100, 100, 100 };
+            sparse.reduceRows(Aggregator.SUM, ArrayR064.wrap(larger));
+            TestUtils.assertEquals(new double[] { 3, 0, 5, 100 }, larger);
+
+            double[] smaller = { 100 };
+            sparse.reduceColumns(Aggregator.SUM, ArrayR064.wrap(smaller));
+            TestUtils.assertEquals(new double[] { 1 }, smaller);
+        }
     }
 
 }

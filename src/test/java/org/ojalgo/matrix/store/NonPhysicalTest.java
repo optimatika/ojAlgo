@@ -55,23 +55,17 @@ public abstract class NonPhysicalTest extends MatrixStoreTests {
 
             TestUtils.assertEquals(aggregator.name() + "@" + anyStore, expected, actual, ACCURACY);
 
-            if (((aggregator != Aggregator.AVERAGE) || !(anyStore instanceof SparseStore<?>))) {
-                // For a sparse store the AVERAGE aggreghator will get an incorrect result
-                // due to not counting the correct number of zeros. (Don't want to fix this - short term)
-
-                for (int i = 0; i < copied.countRows(); i++) {
-                    expected = copied.aggregateRow(i, aggregator);
-                    actual = anyStore.aggregateRow(i, aggregator);
-                    TestUtils.assertEquals("Row: " + i + " " + aggregator.name(), expected, actual, ACCURACY);
-                }
-
-                for (int j = 0; j < copied.countColumns(); j++) {
-                    expected = copied.aggregateColumn(j, aggregator);
-                    actual = anyStore.aggregateColumn(j, aggregator);
-                    TestUtils.assertEquals("Col: " + j + " " + aggregator.name(), expected, actual, ACCURACY);
-                }
+            for (int i = 0; i < copied.countRows(); i++) {
+                expected = copied.aggregateRow(i, aggregator);
+                actual = anyStore.aggregateRow(i, aggregator);
+                TestUtils.assertEquals("Row: " + i + " " + aggregator.name(), expected, actual, ACCURACY);
             }
 
+            for (int j = 0; j < copied.countColumns(); j++) {
+                expected = copied.aggregateColumn(j, aggregator);
+                actual = anyStore.aggregateColumn(j, aggregator);
+                TestUtils.assertEquals("Col: " + j + " " + aggregator.name(), expected, actual, ACCURACY);
+            }
         }
     }
 

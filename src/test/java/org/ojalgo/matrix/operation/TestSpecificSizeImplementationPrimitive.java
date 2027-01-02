@@ -28,6 +28,7 @@ import org.ojalgo.matrix.store.MatrixStore;
 import org.ojalgo.matrix.store.R032Store;
 import org.ojalgo.matrix.store.R064Store;
 import org.ojalgo.random.Normal;
+import org.ojalgo.random.Uniform;
 import org.ojalgo.type.context.NumberContext;
 
 /**
@@ -136,6 +137,10 @@ public class TestSpecificSizeImplementationPrimitive {
         }
     }
 
+    /**
+     * The elements are all positive. With both signs the terms may cancel, leaving an element that is small
+     * compared to the rounding errors, which differ between the implementations.
+     */
     @Test
     public void testMultiplyNeitherP32() {
 
@@ -143,10 +148,10 @@ public class TestSpecificSizeImplementationPrimitive {
             for (int c : DIMS) {
                 for (int n : DIMS) {
 
-                    R032Store left = R032Store.FACTORY.makeFilled(m, c, Normal.standard());
-                    R032Store leftT = R032Store.FACTORY.makeFilled(c, m, Normal.standard());
-                    R032Store right = R032Store.FACTORY.makeFilled(c, n, Normal.standard());
-                    R032Store rightT = R032Store.FACTORY.makeFilled(n, c, Normal.standard());
+                    R032Store left = R032Store.FACTORY.makeFilled(m, c, Uniform.standard());
+                    R032Store leftT = R032Store.FACTORY.makeFilled(c, m, Uniform.standard());
+                    R032Store right = R032Store.FACTORY.makeFilled(c, n, Uniform.standard());
+                    R032Store rightT = R032Store.FACTORY.makeFilled(n, c, Uniform.standard());
                     R032Store expected = R032Store.FACTORY.make(m, n);
                     R032Store actual = R032Store.FACTORY.make(m, n);
 
@@ -167,6 +172,10 @@ public class TestSpecificSizeImplementationPrimitive {
         }
     }
 
+    /**
+     * The elements are all positive. With both signs the terms may cancel, leaving an element that is small
+     * compared to the rounding errors, which differ between the implementations.
+     */
     @Test
     public void testMultiplyNeitherP64() {
 
@@ -174,10 +183,10 @@ public class TestSpecificSizeImplementationPrimitive {
             for (int c : DIMS) {
                 for (int n : DIMS) {
 
-                    R064Store left = R064Store.FACTORY.makeFilled(m, c, Normal.standard());
-                    R064Store leftT = R064Store.FACTORY.makeFilled(c, m, Normal.standard());
-                    R064Store right = R064Store.FACTORY.makeFilled(c, n, Normal.standard());
-                    R064Store rightT = R064Store.FACTORY.makeFilled(n, c, Normal.standard());
+                    R064Store left = R064Store.FACTORY.makeFilled(m, c, Uniform.standard());
+                    R064Store leftT = R064Store.FACTORY.makeFilled(c, m, Uniform.standard());
+                    R064Store right = R064Store.FACTORY.makeFilled(c, n, Uniform.standard());
+                    R064Store rightT = R064Store.FACTORY.makeFilled(n, c, Uniform.standard());
                     R064Store expected = R064Store.FACTORY.make(m, n);
                     R064Store actual = R064Store.FACTORY.make(m, n);
 
