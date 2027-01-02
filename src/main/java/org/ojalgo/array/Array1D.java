@@ -377,10 +377,7 @@ public final class Array1D<N extends Comparable<N>> extends AbstractList<N> impl
 
     @Override
     public long indexOfLargest() {
-        long first = this.convert(myFirst);
-        long limit = this.convert(myLimit);
-        long step = myStep;
-        return (myDelegate.indexOfLargest(first, limit, step) - first) / step;
+        return (myDelegate.indexOfLargest(myFirst, myLimit, myStep) - myFirst) / myStep;
     }
 
     @Override

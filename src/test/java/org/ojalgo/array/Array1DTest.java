@@ -31,6 +31,19 @@ import org.ojalgo.matrix.store.RawStore;
 public class Array1DTest extends ArrayTests {
 
     @Test
+    public void testIndexOfLargestInSlice() {
+
+        Array1D<Double> array = Array1D.R064.copy(new double[] { 9, 1, 5, 2, 3, 7 });
+
+        TestUtils.assertEquals(1, array.sliceRange(1, 4).indexOfLargest());
+
+        Array2D<Double> matrix = Array2D.R064.rows(new double[][] { { 9, 1, 2 }, { 1, 5, 3 } });
+
+        TestUtils.assertEquals(1, matrix.sliceRow(1).indexOfLargest());
+        TestUtils.assertEquals(1, matrix.sliceColumn(1).indexOfLargest());
+    }
+
+    @Test
     public void testSortingEvenSizedArrayAscending() {
 
         final double[][] tmpRows = { { 4, 5, 6, 7, 8, 9 }, { 9, 8, 7, 6, 5, 4 }, { 9, 5, 7, 6, 8, 4 }, { 4, 8, 6, 7, 5, 9 } };
