@@ -242,4 +242,28 @@ public class SparseCase extends NonPhysicalTest {
         }
     }
 
+    @Test
+    public void testAggregateAndReduceRows() {
+
+        SparseStore<Double> sparse = SparseStore.R064.make(3, 4);
+        sparse.set(0, 0, 1.0);
+        sparse.set(0, 1, 2.0);
+        sparse.set(0, 2, 3.0);
+        sparse.set(2, 0, -4.0);
+        sparse.set(2, 3, 5.0);
+
+        PhysicalStore<Double> dense = R064Store.FACTORY.copy(sparse);
+
+        for (Aggregator aggregator : new Aggregator[] { Aggregator.SUM, Aggregator.SUM2, Aggregator.LARGEST, Aggregator.MAXIMUM, Aggregator.MINIMUM }) {
+
+            TestUtils.assertEquals(dense.reduceRows(aggregator).collect(R064Store.FACTORY), sparse.reduceRows(aggregator).collect(R064Store.FACTORY));
+
+            for (int i = 0; i < 3; i++) {
+                for (int j = 0; j < 4; j++) {
+                    TestUtils.assertEquals(dense.aggregateRow(i, j, aggregator), sparse.aggregateRow(i, j, aggregator));
+                }
+            }
+        }
+    }
+
 }
