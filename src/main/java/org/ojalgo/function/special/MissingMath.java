@@ -325,7 +325,7 @@ public abstract class MissingMath {
     }
 
     public static double logit(final double arg) {
-        return Math.log(1.0 / (1.0 - arg));
+        return Math.log(arg / (1.0 - arg));
     }
 
     /**

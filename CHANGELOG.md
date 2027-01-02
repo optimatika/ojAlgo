@@ -54,6 +54,7 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 #### org.ojalgo.function
 
+- `LOGIT` calculated `log(1 / (1 - x))` rather than `log(x / (1 - x))`, for all number types – e.g. `PrimitiveMath.LOGIT.invoke(0.5)` gave 0.69 rather than 0. `ComplexMath.EXPM1` and `ComplexMath.LOG1P` were wrong for arguments with an imaginary part, and `LOG1P` for negative ones too – e.g. `LOG1P` of -0.5 gave 0.41 + 3.14i rather than -0.69.
 - `ErrorFunction.erfi(double)` summed the first 500 terms of a series that converges slowly when the argument is close to -1 or 1 – e.g. `erfi(0.9999)` gave 2.43 rather than 2.75. `erf(double)` returned exactly -1 or 1 for arguments beyond -4 and 4, and `erfc(double)` lost all its digits before that – e.g. `erfc(5.0)` gave 0.0 rather than 1.5e-12.
 - `BetaFunction.Incomplete.beta(double, double, double)`, and the regularized function, summed the first 100 terms of a series that converges slowly when the limit is close to 1 – e.g. `Regularized.beta(1.0, 5.0, 0.5)` gave 0.86 rather than 1.0. They now use a continued fraction.
 - `GammaFunction.gamma(double)` returned infinity for arguments between about 142.4 and 171.6, where the result fits in a double – e.g. `gamma(150.0)` gave infinity rather than 3.8e260. That also made `BetaFunction.beta(double, double)`, and the regularized incomplete beta function, fail when a + b is in that range.

@@ -101,10 +101,13 @@ public abstract class ComplexMath {
     };
     public static final ComplexFunction.Unary EXPM1 = arg -> {
 
-        final double retMod = PrimitiveMath.EXPM1.invoke(arg.doubleValue());
-        final double retArg = arg.i;
+        final double expm1 = PrimitiveMath.EXPM1.invoke(arg.doubleValue());
+        final double sinHalf = PrimitiveMath.SIN.invoke(arg.i / TWO);
 
-        return ComplexNumber.makePolar(retMod, retArg);
+        final double retRe = expm1 * PrimitiveMath.COS.invoke(arg.i) - TWO * sinHalf * sinHalf;
+        final double retIm = PrimitiveMath.EXP.invoke(arg.doubleValue()) * PrimitiveMath.SIN.invoke(arg.i);
+
+        return ComplexNumber.of(retRe, retIm);
     };
     public static final ComplexFunction.Unary FLOOR = arg -> {
         final double tmpRe = PrimitiveMath.FLOOR.invoke(arg.doubleValue());
@@ -129,13 +132,18 @@ public abstract class ComplexMath {
     };
     public static final ComplexFunction.Unary LOG1P = arg -> {
 
-        final double retRe = PrimitiveMath.LOG1P.invoke(arg.norm());
-        final double retIm = arg.phase();
+        final double re = arg.doubleValue();
+        final double im = arg.i;
+
+        final ComplexNumber sum = arg.add(ONE);
+
+        final double retRe = arg.norm() < HALF ? PrimitiveMath.LOG1P.invoke(re * (TWO + re) + im * im) / TWO : PrimitiveMath.LOG.invoke(sum.norm());
+        final double retIm = sum.phase();
 
         return ComplexNumber.of(retRe, retIm);
     };
     public static final ComplexFunction.Unary LOGISTIC = arg -> ComplexNumber.ONE.divide(ComplexNumber.ONE.add(EXP.invoke(arg.negate())));
-    public static final ComplexFunction.Unary LOGIT = arg -> LOG.invoke(ComplexNumber.ONE.divide(ComplexNumber.ONE.subtract(arg)));
+    public static final ComplexFunction.Unary LOGIT = arg -> LOG.invoke(arg.divide(ComplexNumber.ONE.subtract(arg)));
     public static final ComplexFunction.Binary MAX = (arg1, arg2) -> arg1.compareTo(arg2) > 0 ? arg1 : arg2;
     public static final ComplexFunction.Binary MIN = (arg1, arg2) -> arg1.compareTo(arg2) < 0 ? arg1 : arg2;
     public static final ComplexFunction.Binary MULTIPLY = ComplexNumber::multiply;
