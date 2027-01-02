@@ -26,6 +26,7 @@ import static org.ojalgo.scalar.ComplexNumber.*;
 
 import org.junit.jupiter.api.Test;
 import org.ojalgo.TestUtils;
+import org.ojalgo.scalar.ComplexNumber;
 
 /**
  * Tests that {@linkplain org.ojalgo.function.ComplexFunction} functions work correctly with complex valued
@@ -38,6 +39,26 @@ public class ComplexMathTest extends FunctionConstantTests {
     @Test
     public void testDIVIDE() {
         TestUtils.assertEquals(ONE, DIVIDE.invoke(I, I));
+    }
+
+    @Test
+    public void testEXPM1() {
+        ComplexNumber arg = ComplexNumber.of(0.5, 2.0);
+        TestUtils.assertEquals(EXP.invoke(arg).subtract(ONE), EXPM1.invoke(arg));
+    }
+
+    @Test
+    public void testLOG1P() {
+        for (double re : new double[] { -2.0, -0.25, 0.25, 2.0 }) {
+            ComplexNumber arg = ComplexNumber.of(re, 0.25);
+            TestUtils.assertEquals(LOG.invoke(arg.add(ONE)), LOG1P.invoke(arg));
+        }
+    }
+
+    @Test
+    public void testLOGIT() {
+        ComplexNumber arg = ComplexNumber.of(0.5, 2.0);
+        TestUtils.assertEquals(arg, LOGISTIC.invoke(LOGIT.invoke(arg)));
     }
 
     @Test

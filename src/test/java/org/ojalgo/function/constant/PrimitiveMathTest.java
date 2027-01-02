@@ -97,6 +97,12 @@ public class PrimitiveMathTest extends FunctionConstantTests {
     }
 
     @Test
+    public void testLOGIT() {
+        TestUtils.assertEquals(ZERO, LOGIT.invoke(HALF), MACHINE_EPSILON);
+        TestUtils.assertEquals(0.2, LOGISTIC.invoke(LOGIT.invoke(0.2)), MACHINE_EPSILON);
+    }
+
+    @Test
     public void testPOWER() {
 
         TestUtils.assertEquals(ONE, POWER.invoke(ZERO, 0), MACHINE_EPSILON);
