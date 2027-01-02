@@ -29,7 +29,6 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 #### org.ojalgo.matrix
 
-- `MatrixStore.offsets(..)` looked for the nonzero elements of sparse, or otherwise structured, matrices in the wrong rows and columns. Multiplying with the result could leave out some of the elements.
 - The pure Java implementations of `LU`, `Cholesky`, `QR`, `SingularValue` and the symmetric `Eigenvalue`, for dense `double` matrices, are much faster for larger matrices. They now work with blocks of columns, rather than one column at a time. Compared to 58.2.0, on an Apple M5 Pro: `LU` is 2.4x faster at 200x200 and 6x at 1000x1000, `Cholesky` 2.2x and 8x, and inverting with `Cholesky` 2x and 7.7x. `QR` is faster for small matrices too: 1.4x at 32x32, 2.5x at 200x200 and 6x at 1000x1000. `SingularValue` is 2.5x faster at 500x500 and 4.2x at 2000x2000, and the symmetric `Eigenvalue` 3.5x and 10x. The results can differ from before in the last digits.
 - Computing only the singular values is 1.5–2x faster in pure Java, from 50x50, and computing only the eigenvalues of a symmetric matrix 1.4x at 500x500 and 4.8x at 2000x2000.
 - In pure Java, multiplying a matrix with its own transpose makes use of the symmetry of the product, and is about twice as fast from 100x100. Multiplying the transpose of a matrix with a vector is up to 1.3x faster.
@@ -64,6 +63,7 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 #### org.ojalgo.matrix
 
+- `MatrixStore.offsets(..)` looked for the nonzero elements in the wrong rows and columns when the matrix was sparse, or had some other structure – e.g. the identity matrix, and triangular, tridiagonal and Hessenberg matrices. Multiplying with the result could leave out some of the elements.
 - `SparseStore.reduceRows(..)` reduced the columns for all aggregators but `SUM`, and `aggregateRow(row, col, ..)` included the elements before `col` – e.g. the sum of `[[1, 2, 3]]` from column 1 was 6 rather than 5.
 - `SparseStore`: the `AVERAGE` of a row or a column counted all the zeros as one – e.g. the average of `[[-4, 0, 0, 5]]` was 0.33 rather than 0.25. With `SUM`, `reduceRows(..)` and `reduceColumns(..)` added to what was already in the receiver rather than replace it, and threw a `ClassCastException` if the receiver was an array.
 - `Eigenvalue.R064.make(..)` without the hermitian flag: an instance used for a symmetric matrix, and then for another of the same size that isn't, treated that too as symmetric – e.g. the eigenvalues of `[[0, 2], [8, 0]]` were 8 and -8 rather than 4 and -4. Calling `decompose(..)` after `computeValuesOnly(..)`, with a matrix that is not symmetric, threw a `NullPointerException`. Only matrices small enough for `RawEigenvalue` were affected.

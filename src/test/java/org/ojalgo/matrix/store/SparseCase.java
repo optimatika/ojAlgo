@@ -87,6 +87,32 @@ public class SparseCase extends NonPhysicalTest {
     }
 
     @Test
+    public void testAggregateAndReduce() {
+
+        SparseStore<Double> sparse = SparseStore.R064.make(3, 4);
+        sparse.set(0, 0, 1.0);
+        sparse.set(0, 1, 2.0);
+        sparse.set(0, 2, 3.0);
+        sparse.set(2, 0, -4.0);
+        sparse.set(2, 3, 5.0);
+
+        PhysicalStore<Double> dense = R064Store.FACTORY.copy(sparse);
+
+        for (Aggregator aggregator : Aggregator.values()) {
+
+            TestUtils.assertEquals(dense.reduceRows(aggregator).collect(R064Store.FACTORY), sparse.reduceRows(aggregator).collect(R064Store.FACTORY));
+            TestUtils.assertEquals(dense.reduceColumns(aggregator).collect(R064Store.FACTORY), sparse.reduceColumns(aggregator).collect(R064Store.FACTORY));
+
+            for (int i = 0; i < 3; i++) {
+                for (int j = 0; j < 4; j++) {
+                    TestUtils.assertEquals(dense.aggregateRow(i, j, aggregator), sparse.aggregateRow(i, j, aggregator));
+                    TestUtils.assertEquals(dense.aggregateColumn(i, j, aggregator), sparse.aggregateColumn(i, j, aggregator));
+                }
+            }
+        }
+    }
+
+    @Test
     public void testBuilderAndCopy() {
 
         int dim = 40_000;
@@ -147,6 +173,45 @@ public class SparseCase extends NonPhysicalTest {
         long expected = Structure2D.index(1_000L, row, col);
         long actual = sparseStore.indexOfLargest();
         TestUtils.assertEquals(expected, actual);
+    }
+
+    /**
+     * With offsets the range of nonzero elements, in each row and column, is that of another row or column of
+     * the original matrix. Each matrix is compared to a dense copy, that has no such ranges.
+     */
+    @Test
+    public void testMultiplyOffsets() {
+
+        int dim = 5;
+
+        SparseStore<Double> sparse = SparseStore.R064.make(dim, dim);
+        for (int i = 0; i < dim; i++) {
+            sparse.set(i, dim - 1 - i, 1.0 + i);
+        }
+        sparse.set(dim - 1, dim - 1, 6.0);
+
+        R064Store full = R064Store.FACTORY.makeFilled(dim, dim, Uniform.standard());
+
+        List<MatrixStore<Double>> matrices = List.of(sparse, sparse.toCSC(), sparse.toCSR(), R064Store.FACTORY.makeIdentity(dim), full.triangular(true, false),
+                full.triangular(false, false), full.hessenberg(true), full.hessenberg(false), full.tridiagonal());
+
+        for (MatrixStore<Double> matrix : matrices) {
+
+            R064Store dense = R064Store.FACTORY.copy(matrix);
+
+            for (int i = 0; i < dim; i++) {
+                for (int j = 0; j < dim; j++) {
+
+                    String name = matrix.getClass().getSimpleName() + " " + i + "," + j;
+
+                    R064Store right = R064Store.FACTORY.makeFilled(dim - j, dim, Uniform.standard());
+                    TestUtils.assertEquals(name, dense.offsets(i, j).multiply(right), matrix.offsets(i, j).multiply(right));
+
+                    R064Store left = R064Store.FACTORY.makeFilled(dim, dim - i, Uniform.standard());
+                    TestUtils.assertEquals(name, left.multiply(dense.offsets(i, j)), left.multiply(matrix.offsets(i, j)));
+                }
+            }
+        }
     }
 
     @Test
@@ -245,48 +310,6 @@ public class SparseCase extends NonPhysicalTest {
         }
     }
 
-    @Test
-    public void testAggregateAndReduce() {
-
-        SparseStore<Double> sparse = SparseStore.R064.make(3, 4);
-        sparse.set(0, 0, 1.0);
-        sparse.set(0, 1, 2.0);
-        sparse.set(0, 2, 3.0);
-        sparse.set(2, 0, -4.0);
-        sparse.set(2, 3, 5.0);
-
-        PhysicalStore<Double> dense = R064Store.FACTORY.copy(sparse);
-
-        for (Aggregator aggregator : Aggregator.values()) {
-
-            TestUtils.assertEquals(dense.reduceRows(aggregator).collect(R064Store.FACTORY), sparse.reduceRows(aggregator).collect(R064Store.FACTORY));
-            TestUtils.assertEquals(dense.reduceColumns(aggregator).collect(R064Store.FACTORY), sparse.reduceColumns(aggregator).collect(R064Store.FACTORY));
-
-            for (int i = 0; i < 3; i++) {
-                for (int j = 0; j < 4; j++) {
-                    TestUtils.assertEquals(dense.aggregateRow(i, j, aggregator), sparse.aggregateRow(i, j, aggregator));
-                    TestUtils.assertEquals(dense.aggregateColumn(i, j, aggregator), sparse.aggregateColumn(i, j, aggregator));
-                }
-            }
-        }
-    }
-
-    @Test
-    public void testMultiplyOffsets() {
-
-        SparseStore<Double> sparse = SparseStore.R064.make(3, 3);
-        sparse.set(0, 2, 1.0);
-        sparse.set(1, 1, 2.0);
-        sparse.set(2, 0, 3.0);
-        sparse.set(2, 2, 4.0);
-
-        PhysicalStore<Double> dense = R064Store.FACTORY.copy(sparse);
-        PhysicalStore<Double> other = R064Store.FACTORY.makeFilled(3, 3, Uniform.standard());
-
-        TestUtils.assertEquals(dense.offsets(2, 0).multiply(other), sparse.offsets(2, 0).multiply(other));
-        TestUtils.assertEquals(other.multiply(dense.offsets(0, 2)), other.multiply(sparse.offsets(0, 2)));
-    }
-  
     /**
      * The sums replace what was in the receiver, and elements that there are no sums for are left as they
      * were. The receiver doesn't have to be 2-dimensional.
