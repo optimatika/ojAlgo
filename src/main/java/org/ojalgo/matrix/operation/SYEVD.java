@@ -23,6 +23,7 @@ package org.ojalgo.matrix.operation;
 
 import static java.lang.foreign.ValueLayout.*;
 import static org.ojalgo.function.constant.PrimitiveMath.ONE;
+import static org.ojalgo.function.constant.PrimitiveMath.ZERO;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
@@ -100,17 +101,64 @@ public abstract class SYEVD implements LAPACK {
             }
         }
 
-        private static <N extends Scalar<N>> void rotate(final int n, final N[] a, final int offsetA, final int lda, final int low, final int high,
-                final double cos, final double sin, final Scalar.Factory<N> scalar) {
-            N c = scalar.cast(cos);
-            N s = scalar.cast(sin);
+        private static <N extends Scalar<N>> void rotate(final int n, final N[] a, final int offsetA, final int lda, final int low, final int high, final N cos,
+                final N sin) {
             int colL = offsetA + low * lda;
             int colH = offsetA + high * lda;
             for (int r = 0; r < n; r++) {
                 N oldL = a[colL + r];
                 N oldH = a[colH + r];
-                a[colL + r] = c.multiply(oldL).subtract(s.multiply(oldH)).get();
-                a[colH + r] = c.multiply(oldH).add(s.multiply(oldL)).get();
+                a[colL + r] = cos.multiply(oldL).subtract(sin.multiply(oldH)).get();
+                a[colH + r] = cos.multiply(oldH).add(sin.multiply(oldL)).get();
+            }
+        }
+
+        /**
+         * Reduces A to a real tridiagonal matrix, its diagonal and subdiagonal, and, with the eigenvectors,
+         * overwrites A with the unitary Q of that reduction. A unitary diagonal scaling makes the tridiagonal
+         * matrix real; its phases are applied to the columns of Q.
+         */
+        private static <N extends Scalar<N>> void tridiagonalise(final boolean vectors, final int n, final N[] a, final int offsetA, final int lda,
+                final N[] diagonal, final N[] subdiagonal, final Scalar.Factory<N> scalar) {
+
+            N zero = scalar.zero().get();
+
+            N[] tau = scalar.newArrayInstance(n);
+            Arrays.fill(subdiagonal, zero);
+            Arrays.fill(tau, zero);
+
+            SYTRD.JVM.invoke(n, a, offsetA, lda, diagonal, 0, subdiagonal, 0, tau, 0, scalar);
+
+            // The phases p(j), p(0) = 1, with conj(p(j+1)) * subdiagonal(j) * p(j) real
+            N[] phases = null;
+            for (int j = 0; j < n - 1; j++) {
+                Scalar<N> phase = subdiagonal[j].normalised();
+                if (!phase.subtract(scalar.cast(phase.doubleValue())).isSmall(ONE)) {
+                    subdiagonal[j] = subdiagonal[j].divide(phase).get();
+                    if (j + 2 < n) {
+                        subdiagonal[j + 1] = subdiagonal[j + 1].multiply(phase).get();
+                    }
+                    if (phases == null) {
+                        phases = scalar.newArrayInstance(n);
+                    }
+                    phases[j + 1] = phase.get();
+                }
+            }
+
+            if (vectors) {
+
+                ORGTR.JVM.invoke(n, a, offsetA, lda, tau, 0, scalar);
+
+                if (phases != null) {
+                    for (int j = 1; j < n; j++) {
+                        N phase = phases[j];
+                        if (phase != null) {
+                            for (int i = 0, index = offsetA + j * lda; i < n; i++, index++) {
+                                a[index] = a[index].multiply(phase).get();
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -168,37 +216,15 @@ public abstract class SYEVD implements LAPACK {
         /**
          * The pure Java implementation of
          * {@link SYEVD#invoke(boolean, int, Scalar[], int, int, double[], int, Scalar.Factory)}, without
-         * argument checks, for n > 0. A unitary diagonal scaling makes the tridiagonal matrix real before it
-         * is diagonalised; its phases are applied to the columns of Q.
+         * argument checks, for n > 0.
          */
         static <N extends Scalar<N>> int invoke(final boolean vectors, final int n, final N[] a, final int offsetA, final int lda, final double[] w,
                 final int offsetW, final Scalar.Factory<N> scalar) {
 
-            N zero = scalar.zero().get();
-
             N[] diagonal = scalar.newArrayInstance(n);
             N[] subdiagonal = scalar.newArrayInstance(n);
-            N[] tau = scalar.newArrayInstance(n);
-            Arrays.fill(subdiagonal, zero);
-            Arrays.fill(tau, zero);
 
-            SYTRD.JVM.invoke(n, a, offsetA, lda, diagonal, 0, subdiagonal, 0, tau, 0, scalar);
-
-            // The phases p(j), p(0) = 1, with conj(p(j+1)) * subdiagonal(j) * p(j) real
-            N[] phases = null;
-            for (int j = 0; j < n - 1; j++) {
-                Scalar<N> phase = subdiagonal[j].normalised();
-                if (!phase.subtract(scalar.cast(phase.doubleValue())).isSmall(ONE)) {
-                    subdiagonal[j] = subdiagonal[j].divide(phase).get();
-                    if (j + 2 < n) {
-                        subdiagonal[j + 1] = subdiagonal[j + 1].multiply(phase).get();
-                    }
-                    if (phases == null) {
-                        phases = scalar.newArrayInstance(n);
-                    }
-                    phases[j + 1] = phase.get();
-                }
-            }
+            JVM.tridiagonalise(vectors, n, a, offsetA, lda, diagonal, subdiagonal, scalar);
 
             double[] d = new double[n];
             double[] e = new double[n];
@@ -207,27 +233,8 @@ public abstract class SYEVD implements LAPACK {
                 e[j] = subdiagonal[j].doubleValue();
             }
 
-            if (vectors) {
-
-                ORGTR.JVM.invoke(n, a, offsetA, lda, tau, 0, scalar);
-
-                if (phases != null) {
-                    for (int j = 1; j < n; j++) {
-                        N phase = phases[j];
-                        if (phase != null) {
-                            for (int i = 0, index = offsetA + j * lda; i < n; i++, index++) {
-                                a[index] = a[index].multiply(phase).get();
-                            }
-                        }
-                    }
-                }
-
-                STEQR.JVM.invoke(d, e, (low, high, cos, sin) -> JVM.rotate(n, a, offsetA, lda, low, high, cos, sin, scalar));
-
-            } else {
-
-                STEQR.JVM.invoke(d, e, RotateColumns.NULL);
-            }
+            STEQR.JVM.invoke(d, e,
+                    vectors ? (low, high, cos, sin) -> JVM.rotate(n, a, offsetA, lda, low, high, scalar.cast(cos), scalar.cast(sin)) : RotateColumns.NULL);
 
             // Ascending, with the eigenvectors following
             for (int i = 0; i < n - 1; i++) {
@@ -240,6 +247,45 @@ public abstract class SYEVD implements LAPACK {
                     }
                 }
                 if (k != i) {
+                    d[k] = d[i];
+                    d[i] = min;
+                    if (vectors) {
+                        JVM.exchange(n, a, offsetA, lda, i, k);
+                    }
+                }
+            }
+
+            System.arraycopy(d, 0, w, offsetW, n);
+
+            return 0;
+        }
+
+        /**
+         * The pure Java implementation of
+         * {@link SYEVD#invoke(boolean, int, Scalar[], int, int, Scalar[], int, Scalar.Factory)}, without
+         * argument checks, for n > 0.
+         */
+        static <N extends Scalar<N>> int invoke(final boolean vectors, final int n, final N[] a, final int offsetA, final int lda, final N[] w,
+                final int offsetW, final Scalar.Factory<N> scalar) {
+
+            N[] d = scalar.newArrayInstance(n);
+            N[] e = scalar.newArrayInstance(n);
+
+            JVM.tridiagonalise(vectors, n, a, offsetA, lda, d, e, scalar);
+
+            STEQR.JVM.invoke(d, e, vectors ? (low, high, cos, sin) -> JVM.rotate(n, a, offsetA, lda, low, high, cos, sin) : (low, high, cos, sin) -> {},
+                    scalar);
+
+            // Ascending, with the eigenvectors following
+            for (int i = 0; i < n - 1; i++) {
+                int k = i;
+                for (int j = i + 1; j < n; j++) {
+                    if (d[j].subtract(d[k]).doubleValue() < ZERO) {
+                        k = j;
+                    }
+                }
+                if (k != i) {
+                    N min = d[k];
                     d[k] = d[i];
                     d[i] = min;
                     if (vectors) {
@@ -415,6 +461,24 @@ public abstract class SYEVD implements LAPACK {
      * Hermitian, Z unitary, and the eigenvalues are real. There is only a pure Java implementation.
      */
     public static <N extends Scalar<N>> int invoke(final boolean vectors, final int n, final N[] a, final int offsetA, final int lda, final double[] w,
+            final int offsetW, final Scalar.Factory<N> scalar) {
+
+        ArrayOperation.checkArgument("SYEVD", "n", n >= 0);
+        ArrayOperation.checkArgument("SYEVD", "lda", lda >= Math.max(1, n));
+
+        if (n == 0) {
+            return 0;
+        }
+
+        return JVM.invoke(vectors, n, a, offsetA, lda, w, offsetW, scalar);
+    }
+
+    /**
+     * As {@link #invoke(boolean, int, Scalar[], int, int, double[], int, Scalar.Factory)}, with the
+     * tridiagonal matrix diagonalised, and the eigenvalues returned, in the number type of A. For number
+     * types more accurate than double the eigenvalues and eigenvectors are then that accurate too.
+     */
+    public static <N extends Scalar<N>> int invoke(final boolean vectors, final int n, final N[] a, final int offsetA, final int lda, final N[] w,
             final int offsetW, final Scalar.Factory<N> scalar) {
 
         ArrayOperation.checkArgument("SYEVD", "n", n >= 0);

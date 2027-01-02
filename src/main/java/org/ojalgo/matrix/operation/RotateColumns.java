@@ -30,6 +30,16 @@ package org.ojalgo.matrix.operation;
 @FunctionalInterface
 public interface RotateColumns {
 
+    /**
+     * As {@link RotateColumns}, with the cosine and sine in some other number type.
+     */
+    @FunctionalInterface
+    interface Generic<N extends Comparable<N>> {
+
+        void rotateColumns(int low, int high, N cos, N sin);
+
+    }
+
     RotateColumns NULL = (low, high, cos, sin) -> {};
 
     void rotateColumns(int low, int high, double cos, double sin);

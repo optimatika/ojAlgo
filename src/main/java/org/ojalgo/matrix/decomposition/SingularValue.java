@@ -27,6 +27,7 @@ import org.ojalgo.ProgrammingError;
 import org.ojalgo.array.Array1D;
 import org.ojalgo.array.PlainArray;
 import org.ojalgo.function.BinaryFunction;
+import org.ojalgo.function.constant.PrimitiveMath;
 import org.ojalgo.matrix.Provider2D;
 import org.ojalgo.matrix.store.MatrixStore;
 import org.ojalgo.matrix.store.PhysicalStore;
@@ -189,6 +190,18 @@ public interface SingularValue<N extends Comparable<N>> extends MatrixDecomposit
         return retVal;
     }
 
+    /**
+     * The inverse of a diagonal element, calculated in the number type if that is more accurate than double.
+     */
+    private static <N extends Comparable<N>> N invert(final MatrixStore<N> diagonal, final int index, final PhysicalStore.Factory<N, ?> factory) {
+        Scalar.Factory<N> scalar = factory.scalar();
+        if (scalar.epsilon() < PrimitiveMath.MACHINE_EPSILON) {
+            return factory.function().invert().invoke(diagonal.get(index, index));
+        } else {
+            return scalar.cast(1.0 / diagonal.doubleValue(index, index));
+        }
+    }
+
     static <N extends Comparable<N>> boolean equals(final MatrixStore<N> matrix, final SingularValue<N> decomposition, final NumberContext context) {
 
         int nbRows = matrix.getRowDim();
@@ -280,7 +293,7 @@ public interface SingularValue<N extends Comparable<N>> extends MatrixDecomposit
             BinaryFunction<N> multiply = factory.function().multiply();
 
             for (int j = 0; j < rank; j++) {
-                N factor = scalar.cast(1.0 / mtrxS.doubleValue(columns[j], columns[j]));
+                N factor = SingularValue.invert(mtrxS, columns[j], factory);
                 work.modifyColumn(0, j, multiply.by(factor));
             }
 
@@ -327,7 +340,7 @@ public interface SingularValue<N extends Comparable<N>> extends MatrixDecomposit
             BinaryFunction<N> multiply = factory.function().multiply();
 
             for (int i = 0; i < rank; i++) {
-                N factor = scalar.cast(1.0 / mtrxS.doubleValue(columns[i], columns[i]));
+                N factor = SingularValue.invert(mtrxS, columns[i], factory);
                 work.modifyRow(i, 0, multiply.by(factor));
             }
 

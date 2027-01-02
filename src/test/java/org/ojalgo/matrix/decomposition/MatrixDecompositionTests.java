@@ -31,6 +31,7 @@ import org.ojalgo.TestUtils;
 import org.ojalgo.matrix.store.MatrixStore;
 import org.ojalgo.matrix.store.R064Store;
 import org.ojalgo.scalar.ComplexNumber;
+import org.ojalgo.scalar.Quadruple;
 import org.ojalgo.type.SortOrder;
 
 /**
@@ -265,6 +266,19 @@ public abstract class MatrixDecompositionTests {
         }
 
         return retVal;
+    }
+
+    /**
+     * All elements equal to within 1E-29, compared as {@link Quadruple}.
+     */
+    static void assertQuadruple(final String message, final MatrixStore<Quadruple> expected, final MatrixStore<Quadruple> actual) {
+        TestUtils.assertEquals(message, expected.getRowDim(), actual.getRowDim());
+        TestUtils.assertEquals(message, expected.getColDim(), actual.getColDim());
+        for (int i = 0; i < expected.getRowDim(); i++) {
+            for (int j = 0; j < expected.getColDim(); j++) {
+                TestUtils.assertEquals(message, 0.0, actual.get(i, j).subtract(expected.get(i, j)).doubleValue(), 1E-29);
+            }
+        }
     }
 
     /**

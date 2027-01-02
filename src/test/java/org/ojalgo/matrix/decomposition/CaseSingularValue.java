@@ -45,6 +45,7 @@ import org.ojalgo.matrix.store.RawStore;
 import org.ojalgo.netio.BasicLogger;
 import org.ojalgo.random.Normal;
 import org.ojalgo.scalar.ComplexNumber;
+import org.ojalgo.scalar.Quadruple;
 import org.ojalgo.scalar.RationalNumber;
 import org.ojalgo.structure.Access2D;
 import org.ojalgo.type.context.NumberContext;
@@ -64,6 +65,32 @@ public class CaseSingularValue extends MatrixDecompositionTests {
     static final NumberContext CNTXT_CPLX_VALUES = NumberContext.of(7, 7);
     static final NumberContext CNTXT_REAL_DECOMP = NumberContext.of(3, 2);
     static final NumberContext CNTXT_REAL_VALUES = NumberContext.of(7, 10);
+
+    private static void doTestQuadruplePrecision(final MatrixStore<Quadruple> matrix, final int rank, final boolean fullSize) {
+
+        String message = matrix.getRowDim() + "x" + matrix.getColDim() + " rank=" + rank + " fullSize=" + fullSize;
+
+        SingularValue<Quadruple> decomp = SingularValue.R128.make(fullSize);
+        decomp.decompose(matrix);
+
+        MatrixStore<Quadruple> mtrxU = decomp.getU();
+        MatrixStore<Quadruple> mtrxS = decomp.getS();
+        MatrixStore<Quadruple> mtrxV = decomp.getV();
+
+        TestUtils.assertEquals(message, rank, decomp.getRank());
+        MatrixDecompositionTests.assertQuadruple(message, matrix, mtrxU.multiply(mtrxS).multiply(mtrxV.transpose()));
+        MatrixDecompositionTests.assertQuadruple(message, GenericStore.R128.makeEye(mtrxU.getColDim(), mtrxU.getColDim()), mtrxU.transpose().multiply(mtrxU));
+        MatrixDecompositionTests.assertQuadruple(message, GenericStore.R128.makeEye(mtrxV.getColDim(), mtrxV.getColDim()), mtrxV.transpose().multiply(mtrxV));
+        MatrixDecompositionTests.assertQuadruple(message, matrix, matrix.multiply(decomp.getSolution(matrix)));
+        MatrixDecompositionTests.assertQuadruple(message, matrix, matrix.multiply(decomp.getInverse()).multiply(matrix));
+
+        SingularValue<Quadruple> valuesOnly = SingularValue.R128.make(false);
+        valuesOnly.computeValuesOnly(matrix);
+        TestUtils.assertEquals(message, rank, valuesOnly.getRank());
+        for (int i = 0; i < 4; i++) {
+            TestUtils.assertEquals(message, 0.0, valuesOnly.getS().get(i, i).subtract(mtrxS.get(i, i)).doubleValue(), 1E-29);
+        }
+    }
 
     private static void doTestTypes(final Access2D<?> original) {
 
@@ -407,6 +434,38 @@ public class CaseSingularValue extends MatrixDecompositionTests {
         }
     }
 
+    /**
+     * Everything returned as {@link Quadruple} has that precision, and the rank is right when some of the
+     * singular values are 0.
+     */
+    @Test
+    public void testQuadruplePrecision() {
+
+        GenericStore<Quadruple> full = GenericStore.R128.make(6, 4);
+        GenericStore<Quadruple> left = GenericStore.R128.make(6, 2);
+        GenericStore<Quadruple> right = GenericStore.R128.make(2, 4);
+        for (int i = 0; i < 6; i++) {
+            for (int j = 0; j < 4; j++) {
+                full.set(i, j, 1.0 / (1 + (i + 2 * j) % 7));
+            }
+            for (int j = 0; j < 2; j++) {
+                left.set(i, j, 1.0 / (1 + i + 2 * j));
+            }
+        }
+        for (int i = 0; i < 2; i++) {
+            for (int j = 0; j < 4; j++) {
+                right.set(i, j, 1.0 / (1 + i + (2 * i + 1) * j));
+            }
+        }
+
+        for (boolean fullSize : new boolean[] { false, true }) {
+            CaseSingularValue.doTestQuadruplePrecision(full, 4, fullSize);
+            CaseSingularValue.doTestQuadruplePrecision(full.transpose(), 4, fullSize);
+            CaseSingularValue.doTestQuadruplePrecision(left.multiply(right), 2, fullSize);
+            CaseSingularValue.doTestQuadruplePrecision(left.multiply(right).transpose(), 2, fullSize);
+        }
+    }
+
     @Test
     public void testRandomActuallyComplexCase() {
 
@@ -533,38 +592,6 @@ public class CaseSingularValue extends MatrixDecompositionTests {
         }
     }
 
-    private void testRecreation(final PhysicalStore<Double> aMtrx) {
-
-        SingularValue<Double>[] tmpImpls = MatrixDecompositionTests.getPrimitiveSingularValue();
-
-        for (SingularValue<Double> tmpImpl : tmpImpls) {
-
-            tmpImpl.decompose(aMtrx);
-            final SingularValue<Double> decomposition = tmpImpl;
-            MatrixStore<Double> tmpReconstructed = decomposition.reconstruct();
-            if (!Access2D.equals(aMtrx, tmpReconstructed, NumberContext.of(7, 6))) {
-                BasicLogger.error("Recreation failed for: {}", tmpImpl.getClass().getName());
-            }
-            if (!SingularValue.equals(aMtrx, tmpImpl, NumberContext.of(7, 6))) {
-                BasicLogger.error("Decomposition not correct for: {}", tmpImpl.getClass().getName());
-            }
-            if (MatrixDecompositionTests.DEBUG) {
-                BasicLogger.debug();
-                BasicLogger.debug(tmpImpl.toString());
-                BasicLogger.debugMatrix("Original", aMtrx);
-                BasicLogger.debugMatrix("Q1", tmpImpl.getU());
-                BasicLogger.debugMatrix("D", tmpImpl.getS());
-                BasicLogger.debugMatrix("Q2", tmpImpl.getV());
-                BasicLogger.debugMatrix("Reconstructed", tmpReconstructed);
-                PhysicalStore<Double> tmpCopy = aMtrx.copy();
-                // tmpCopy.maxpy(-1.0, tmpReconstructed);
-                tmpReconstructed.axpy(-1, tmpCopy);
-                BasicLogger.debugMatrix("Diff", tmpCopy);
-            }
-
-        }
-    }
-
     /**
      * {@link SingularValue.Factory#makeValuesOnly(int, int)}: for square, tall and fat matrices – also of
      * deficient rank – the singular values, and what follows from them (the contract), are the same as from a
@@ -623,6 +650,38 @@ public class CaseSingularValue extends MatrixDecompositionTests {
 
         TestUtils.assertEquals(SingularValue.C128.make(10, 10).getClass(), SingularValue.C128.makeValuesOnly(10, 10).getClass());
         TestUtils.assertEquals(SingularValue.R064.make(10, 10).getClass(), SingularValue.R064.makeValuesOnly(10, 10).getClass());
+    }
+
+    private void testRecreation(final PhysicalStore<Double> aMtrx) {
+
+        SingularValue<Double>[] tmpImpls = MatrixDecompositionTests.getPrimitiveSingularValue();
+
+        for (SingularValue<Double> tmpImpl : tmpImpls) {
+
+            tmpImpl.decompose(aMtrx);
+            final SingularValue<Double> decomposition = tmpImpl;
+            MatrixStore<Double> tmpReconstructed = decomposition.reconstruct();
+            if (!Access2D.equals(aMtrx, tmpReconstructed, NumberContext.of(7, 6))) {
+                BasicLogger.error("Recreation failed for: {}", tmpImpl.getClass().getName());
+            }
+            if (!SingularValue.equals(aMtrx, tmpImpl, NumberContext.of(7, 6))) {
+                BasicLogger.error("Decomposition not correct for: {}", tmpImpl.getClass().getName());
+            }
+            if (MatrixDecompositionTests.DEBUG) {
+                BasicLogger.debug();
+                BasicLogger.debug(tmpImpl.toString());
+                BasicLogger.debugMatrix("Original", aMtrx);
+                BasicLogger.debugMatrix("Q1", tmpImpl.getU());
+                BasicLogger.debugMatrix("D", tmpImpl.getS());
+                BasicLogger.debugMatrix("Q2", tmpImpl.getV());
+                BasicLogger.debugMatrix("Reconstructed", tmpReconstructed);
+                PhysicalStore<Double> tmpCopy = aMtrx.copy();
+                // tmpCopy.maxpy(-1.0, tmpReconstructed);
+                tmpReconstructed.axpy(-1, tmpCopy);
+                BasicLogger.debugMatrix("Diff", tmpCopy);
+            }
+
+        }
     }
 
 }

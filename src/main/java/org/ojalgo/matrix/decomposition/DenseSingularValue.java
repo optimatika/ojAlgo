@@ -32,8 +32,11 @@ import org.ojalgo.array.BasicArray;
 import org.ojalgo.function.BinaryFunction;
 import org.ojalgo.function.UnaryFunction;
 import org.ojalgo.matrix.operation.BDSQR;
+import org.ojalgo.matrix.operation.ExchangeColumns;
 import org.ojalgo.matrix.operation.GESDD;
 import org.ojalgo.matrix.operation.LASQ1;
+import org.ojalgo.matrix.operation.NegateColumn;
+import org.ojalgo.matrix.operation.RotateColumns;
 import org.ojalgo.matrix.operation.RotateRight;
 import org.ojalgo.matrix.store.DiagonalStore;
 import org.ojalgo.matrix.store.GenericStore;
@@ -276,6 +279,18 @@ abstract class DenseSingularValue<N extends Comparable<N>, M extends PhysicalSto
             myBidiagonal = bidiagonal;
         }
 
+        private void supply(final DiagonalStore<N, BasicArray<N>> bidiagonal, final double[] values) {
+
+            int size = bidiagonal.getDimension();
+
+            if (e == null || e.length != size) {
+                e = new double[size];
+            }
+
+            bidiagonal.supplyMainDiagonalTo(values);
+            bidiagonal.supplySuperdiagonalTo(e);
+        }
+
         @Override
         int compute(final Collectable<N, ? super TransformableRegion<N>> matrix, final double[] values, final GenericStore<N> u, final GenericStore<N> v,
                 final boolean fullSize) {
@@ -286,33 +301,45 @@ abstract class DenseSingularValue<N extends Comparable<N>, M extends PhysicalSto
 
             DiagonalStore<N, BasicArray<N>> tmpBidiagonal = myBidiagonal.doGetDiagonal();
 
-            int size = tmpBidiagonal.getDimension();
-
-            if (e == null || e.length != size) {
-                e = new double[size];
-            }
-
-            tmpBidiagonal.supplyMainDiagonalTo(values);
-            tmpBidiagonal.supplySuperdiagonalTo(e);
-
             if (u == null) {
-                LASQ1.invoke(values, e);
+                this.diagonalise(tmpBidiagonal, values);
                 return 0;
             }
 
             GenericStore<N> tmpQ1 = myBidiagonal.doGetLQ();
             GenericStore<N> tmpQ2 = myBidiagonal.doGetRQ();
 
-            UnaryFunction<N> negate = this.function().negate();
-
-            BDSQR.invoke(values, e, (low, high, cos, sin) -> RotateRight.invokeGeneric(tmpQ1, low, high, cos, sin),
-                    (low, high, cos, sin) -> RotateRight.invokeGeneric(tmpQ2, low, high, cos, sin), tmpQ1::exchangeColumns, tmpQ2::exchangeColumns,
-                    col -> tmpQ2.modifyColumn(0L, col, negate));
+            this.diagonalise(tmpBidiagonal, values, tmpQ1, tmpQ2);
 
             u.fillMatching(transposed ? tmpQ2 : tmpQ1);
             v.fillMatching(transposed ? tmpQ1 : tmpQ2);
 
             return 0;
+        }
+
+        /**
+         * The singular values of the (upper) bidiagonal matrix, in descending order, to {@code values}.
+         */
+        void diagonalise(final DiagonalStore<N, BasicArray<N>> bidiagonal, final double[] values) {
+
+            this.supply(bidiagonal, values);
+
+            LASQ1.invoke(values, e);
+        }
+
+        /**
+         * As {@link #diagonalise(DiagonalStore, double[])}, with the columns of q1 and q2 transformed to the
+         * left and right singular vectors.
+         */
+        void diagonalise(final DiagonalStore<N, BasicArray<N>> bidiagonal, final double[] values, final GenericStore<N> q1, final GenericStore<N> q2) {
+
+            this.supply(bidiagonal, values);
+
+            UnaryFunction<N> negate = this.function().negate();
+
+            BDSQR.invoke(values, e, (low, high, cos, sin) -> RotateRight.invokeGeneric(q1, low, high, cos, sin),
+                    (low, high, cos, sin) -> RotateRight.invokeGeneric(q2, low, high, cos, sin), q1::exchangeColumns, q2::exchangeColumns,
+                    col -> q2.modifyColumn(0L, col, negate));
         }
 
     }
@@ -386,10 +413,9 @@ abstract class DenseSingularValue<N extends Comparable<N>, M extends PhysicalSto
             int m = this.getRowDim();
             int n = this.getColDim();
 
-            if (!(rhs instanceof R064Store column) || !(preallocated instanceof R064Store)) {
+            if (!(rhs instanceof R064Store column) || !(preallocated instanceof R064Store solution)) {
                 return false;
             }
-            R064Store solution = (R064Store) preallocated;
             if (column.getRowDim() != m || column.getColDim() != 1 || solution.getRowDim() != n || solution.getColDim() != 1) {
                 return false;
             }
@@ -422,7 +448,13 @@ abstract class DenseSingularValue<N extends Comparable<N>, M extends PhysicalSto
 
     }
 
+    /**
+     * The bidiagonal matrix is always diagonalised by {@link BDSQR}, in {@link Quadruple}. The singular
+     * values are also kept in that type, for what is returned in it.
+     */
     static final class R128 extends Generic<Quadruple> {
+
+        private Quadruple[] myValues = null;
 
         R128() {
             this(false);
@@ -430,6 +462,50 @@ abstract class DenseSingularValue<N extends Comparable<N>, M extends PhysicalSto
 
         R128(final boolean fullSize) {
             super(GenericStore.R128, new DenseBidiagonal.R128(fullSize), fullSize);
+        }
+
+        private void diagonalise(final DiagonalStore<Quadruple, BasicArray<Quadruple>> bidiagonal, final double[] values,
+                final RotateColumns.Generic<Quadruple> rotationsQ1, final RotateColumns.Generic<Quadruple> rotationsQ2, final ExchangeColumns exchangeQ1,
+                final ExchangeColumns exchangeQ2, final NegateColumn negateQ2) {
+
+            int size = bidiagonal.getDimension();
+
+            Quadruple[] superdiagonal = new Quadruple[size];
+            myValues = new Quadruple[size];
+            for (int i = 0; i < size; i++) {
+                myValues[i] = bidiagonal.get(i, i);
+                superdiagonal[i] = i + 1 < size ? bidiagonal.get(i, i + 1) : Quadruple.ZERO;
+            }
+
+            BDSQR.invoke(myValues, superdiagonal, rotationsQ1, rotationsQ2, exchangeQ1, exchangeQ2, negateQ2, this.scalar());
+
+            for (int i = 0; i < size; i++) {
+                values[i] = myValues[i].doubleValue();
+            }
+        }
+
+        @Override
+        void diagonalise(final DiagonalStore<Quadruple, BasicArray<Quadruple>> bidiagonal, final double[] values) {
+
+            RotateColumns.Generic<Quadruple> none = (low, high, cos, sin) -> {};
+
+            this.diagonalise(bidiagonal, values, none, none, ExchangeColumns.NULL, ExchangeColumns.NULL, NegateColumn.NULL);
+        }
+
+        @Override
+        void diagonalise(final DiagonalStore<Quadruple, BasicArray<Quadruple>> bidiagonal, final double[] values, final GenericStore<Quadruple> q1,
+                final GenericStore<Quadruple> q2) {
+
+            UnaryFunction<Quadruple> negate = this.function().negate();
+
+            this.diagonalise(bidiagonal, values, (low, high, cos, sin) -> RotateRight.invoke(q1.data, q1.getRowDim(), low, high, cos, sin),
+                    (low, high, cos, sin) -> RotateRight.invoke(q2.data, q2.getRowDim(), low, high, cos, sin), q1::exchangeColumns, q2::exchangeColumns,
+                    col -> q2.modifyColumn(0L, col, negate));
+        }
+
+        @Override
+        Access1D<?> getDiagonal() {
+            return Access1D.wrap(myValues);
         }
 
     }
@@ -839,7 +915,7 @@ abstract class DenseSingularValue<N extends Comparable<N>, M extends PhysicalSto
     }
 
     protected MatrixStore<N> makeD() {
-        MatrixStore<N> retVal = this.makeDiagonal(this.getSingularValues()).get();
+        MatrixStore<N> retVal = this.makeDiagonal(this.getDiagonal()).get();
         if (myFullSize) {
             if (myRowDim > retVal.countRows()) {
                 retVal = retVal.below((int) (myRowDim - retVal.countRows()));
@@ -862,6 +938,13 @@ abstract class DenseSingularValue<N extends Comparable<N>, M extends PhysicalSto
      * @return 0 if successful
      */
     abstract int compute(Collectable<N, ? super TransformableRegion<N>> matrix, double[] values, M u, M v, boolean fullSize);
+
+    /**
+     * The singular values in descending order.
+     */
+    Access1D<?> getDiagonal() {
+        return this.getSingularValues();
+    }
 
     /**
      * The minimum norm solution for a single right-hand side, directly on the arrays of the factors, if the

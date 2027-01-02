@@ -135,10 +135,50 @@ abstract class HermitianEvD<N extends Comparable<N>, M extends PhysicalStore<N>>
 
     }
 
+    /**
+     * The eigenvalues are also kept as {@link Quadruple}, for what is returned in that type.
+     */
     static final class R128 extends Generic<Quadruple> {
+
+        private Quadruple[] myValues = null;
 
         R128() {
             super(GenericStore.R128);
+        }
+
+        @Override
+        public Quadruple getDeterminant() {
+            MatrixStore<Quadruple> mtrxD = this.getD();
+            Quadruple retVal = Quadruple.ONE;
+            for (int i = 0; i < mtrxD.getRowDim(); i++) {
+                retVal = retVal.multiply(mtrxD.get(i, i));
+            }
+            return retVal;
+        }
+
+        @Override
+        int compute(final Collectable<Quadruple, ? super TransformableRegion<Quadruple>> matrix, final GenericStore<Quadruple> inPlace, final double[] values,
+                final boolean valuesOnly) {
+            int n = inPlace.getRowDim();
+            matrix.supplyTo(inPlace);
+            myValues = new Quadruple[n];
+            int retVal = SYEVD.invoke(!valuesOnly, n, inPlace.data, 0, Math.max(1, n), myValues, 0, this.scalar());
+            for (int i = 0; i < n; i++) {
+                values[i] = myValues[i].doubleValue();
+            }
+            return retVal;
+        }
+
+        @Override
+        Access1D<?> getDiagonal(final boolean absolute) {
+            if (!absolute) {
+                return Access1D.wrap(myValues);
+            }
+            Quadruple[] retVal = new Quadruple[myValues.length];
+            for (int i = 0; i < retVal.length; i++) {
+                retVal[i] = myValues[i].isAbsolute() ? myValues[i] : myValues[i].negate();
+            }
+            return Access1D.wrap(retVal);
         }
 
     }
@@ -357,11 +397,7 @@ abstract class HermitianEvD<N extends Comparable<N>, M extends PhysicalStore<N>>
             }
 
             if (negative) {
-                double[] abs = new double[d.length];
-                for (int i = 0; i < d.length; i++) {
-                    abs[i] = Math.abs(d[i]);
-                }
-                myS = this.makeDiagonal(ArrayR064.wrap(abs)).get();
+                myS = this.makeDiagonal(this.getDiagonal(true)).get();
             } else {
                 myS = this.getD();
             }
@@ -587,7 +623,7 @@ abstract class HermitianEvD<N extends Comparable<N>, M extends PhysicalStore<N>>
 
     @Override
     protected MatrixStore<N> makeD() {
-        return this.makeDiagonal(ArrayR064.wrap(d)).get();
+        return this.makeDiagonal(this.getDiagonal(false)).get();
     }
 
     @Override
@@ -617,5 +653,19 @@ abstract class HermitianEvD<N extends Comparable<N>, M extends PhysicalStore<N>>
      * @return 0, or not if the computation failed
      */
     abstract int compute(Collectable<N, ? super TransformableRegion<N>> matrix, M inPlace, double[] values, boolean valuesOnly);
+
+    /**
+     * The eigenvalues, or their absolute values, in the order of the eigenvectors.
+     */
+    Access1D<?> getDiagonal(final boolean absolute) {
+        if (!absolute) {
+            return ArrayR064.wrap(d);
+        }
+        double[] retVal = new double[d.length];
+        for (int i = 0; i < retVal.length; i++) {
+            retVal[i] = Math.abs(d[i]);
+        }
+        return ArrayR064.wrap(retVal);
+    }
 
 }

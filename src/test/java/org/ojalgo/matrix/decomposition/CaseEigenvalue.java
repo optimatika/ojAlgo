@@ -57,6 +57,7 @@ import org.ojalgo.matrix.task.SolverTask;
 import org.ojalgo.netio.BasicLogger;
 import org.ojalgo.random.Uniform;
 import org.ojalgo.scalar.ComplexNumber;
+import org.ojalgo.scalar.Quadruple;
 import org.ojalgo.structure.Access1D;
 import org.ojalgo.type.context.NumberContext;
 
@@ -150,6 +151,30 @@ public class CaseEigenvalue extends MatrixDecompositionTests {
         MatrixStore<Double> generated = CaseEigenvalue.newRandom(expected);
 
         CaseEigenvalue.doTestEigenvalues(generated, NumberContext.of(7), expected);
+    }
+
+    private static void doTestQuadruplePrecision(final MatrixStore<Quadruple> matrix, final int rank) {
+
+        String message = "rank=" + rank;
+        int dim = matrix.getRowDim();
+
+        HermitianEvD.R128 decomp = new HermitianEvD.R128();
+        decomp.decompose(matrix);
+
+        MatrixStore<Quadruple> mtrxD = decomp.getD();
+        MatrixStore<Quadruple> mtrxV = decomp.getV();
+
+        TestUtils.assertEquals(message, rank, decomp.getRank());
+        MatrixDecompositionTests.assertQuadruple(message, matrix, mtrxV.multiply(mtrxD).multiply(mtrxV.transpose()));
+        MatrixDecompositionTests.assertQuadruple(message, matrix, decomp.getU().multiply(decomp.getS()).multiply(mtrxV.transpose()));
+        MatrixDecompositionTests.assertQuadruple(message, GenericStore.R128.makeEye(dim, dim), mtrxV.transpose().multiply(mtrxV));
+        MatrixDecompositionTests.assertQuadruple(message, matrix, matrix.multiply(decomp.getSolution(matrix)));
+        MatrixDecompositionTests.assertQuadruple(message, matrix, matrix.multiply(decomp.getInverse()).multiply(matrix));
+
+        HermitianEvD.R128 valuesOnly = new HermitianEvD.R128();
+        valuesOnly.computeValuesOnly(matrix);
+        TestUtils.assertEquals(message, rank, valuesOnly.getRank());
+        MatrixDecompositionTests.assertQuadruple(message, mtrxD, valuesOnly.getD());
     }
 
     private static void doVerifyGeneral(final MatrixStore<Double> matrix) {
@@ -543,6 +568,33 @@ public class CaseEigenvalue extends MatrixDecompositionTests {
         CaseEigenvalue.doVerifyGeneral(matrix);
     }
 
+    /**
+     * Everything returned as {@link Quadruple} has that precision, also when there are negative eigenvalues,
+     * and the rank is right when some of the eigenvalues are 0.
+     */
+    @Test
+    public void testQuadruplePrecision() {
+
+        GenericStore<Quadruple> indefinite = GenericStore.R128.make(5, 5);
+        GenericStore<Quadruple> factor = GenericStore.R128.make(5, 2);
+        for (int i = 0; i < 5; i++) {
+            for (int j = 0; j < 5; j++) {
+                indefinite.set(i, j, 1.0 / (1 + i + j) - (i == j ? 0.5 : 0.0));
+            }
+            for (int j = 0; j < 2; j++) {
+                factor.set(i, j, 1.0 / (1 + i + 2 * j));
+            }
+        }
+
+        CaseEigenvalue.doTestQuadruplePrecision(indefinite, 5);
+        CaseEigenvalue.doTestQuadruplePrecision(factor.multiply(factor.transpose()), 2);
+
+        LU<Quadruple> lu = LU.R128.make();
+        Eigenvalue<Quadruple> decomp = Eigenvalue.R128.make(true);
+        Quadruple difference = decomp.calculateDeterminant(indefinite).subtract(lu.calculateDeterminant(indefinite));
+        TestUtils.assertEquals("determinant", 0.0, difference.doubleValue(), 1E-30);
+    }
+
     @Test
     public void testRandomGeneralisedA_B() throws RecoverableCondition {
 
@@ -747,60 +799,6 @@ public class CaseEigenvalue extends MatrixDecompositionTests {
     }
 
     /**
-     * {@link Eigenvalue.Factory#makeValuesOnly(int, boolean)}: for a symmetric matrix, R064 chooses
-     * {@link HermitianEvD} from a larger size than {@link Eigenvalue.Factory#make(int, boolean)} does, and
-     * {@link RawEigenvalue} below that. The eigenvalues, the trace and the determinant are the same. Only
-     * those are tested for the values-only instance – the rest is outside its contract. The other factories
-     * choose as make does.
-     */
-    @Test
-    public void testValuesOnlyFactory() {
-
-        NumberContext accuracy = NumberContext.of(10);
-
-        // The typical size is not a limit – this instance is reused for all sizes
-        Eigenvalue<Double> reused = Eigenvalue.R064.makeValuesOnly(10, true);
-
-        for (int dim : new int[] { 10, 70, 71, 100, 152, 175, 176, 200 }) {
-
-            R064Store matrix = R064Store.FACTORY.makeSPD(dim);
-
-            Eigenvalue<Double> full = Eigenvalue.R064.make(dim, true);
-            Eigenvalue<Double> valuesOnly = Eigenvalue.R064.makeValuesOnly(dim, true);
-
-            TestUtils.assertEquals("make " + dim, dim > 70 || SYEVD.isNative(true, dim), full instanceof HermitianEvD);
-            TestUtils.assertEquals("makeValuesOnly " + dim, dim > 175 || SYEVD.isNative(false, dim), valuesOnly instanceof HermitianEvD);
-
-            full.computeValuesOnly(matrix);
-            TestUtils.assertTrue(valuesOnly.computeValuesOnly(matrix));
-            TestUtils.assertTrue(valuesOnly.isComputed());
-            TestUtils.assertEquals("eigenvalues " + dim, full.getEigenvalues(), valuesOnly.getEigenvalues(), accuracy);
-            TestUtils.assertEquals("trace " + dim, full.getTrace(), valuesOnly.getTrace(), accuracy);
-            TestUtils.assertEquals("determinant " + dim, full.getDeterminant(), valuesOnly.getDeterminant(), accuracy);
-
-            double[] realParts = new double[dim];
-            double[] imaginaryParts = new double[dim];
-            valuesOnly.getEigenvalues(realParts, Optional.of(imaginaryParts));
-            for (int i = 0; i < dim; i++) {
-                TestUtils.assertEquals("real part " + dim, full.getEigenvalues().get(i).getReal(), realParts[i], accuracy);
-                TestUtils.assertEquals("imaginary part " + dim, full.getEigenvalues().get(i).getImaginary(), imaginaryParts[i], accuracy);
-            }
-
-            TestUtils.assertTrue(reused.computeValuesOnly(matrix));
-            TestUtils.assertEquals("reused " + dim, full.getEigenvalues(), reused.getEigenvalues(), accuracy);
-
-            valuesOnly.reset();
-            TestUtils.assertFalse(valuesOnly.isComputed());
-
-            // BasicMatrix computes the eigenvalues only (without a cached decomposition) with makeValuesOnly
-            TestUtils.assertEquals("BasicMatrix " + dim, full.getEigenvalues(), MatrixR064.FACTORY.copy(matrix).getEigenvalues(), accuracy);
-        }
-
-        TestUtils.assertEquals(Eigenvalue.C128.make(10, true).getClass(), Eigenvalue.C128.makeValuesOnly(10, true).getClass());
-        TestUtils.assertEquals(Eigenvalue.R064.make(10, false).getClass(), Eigenvalue.R064.makeValuesOnly(10, false).getClass());
-    }
-
-    /**
      * One instance for several matrices of the same size: symmetric or not, and with or without eigenvectors,
      * in any order.
      */
@@ -895,6 +893,60 @@ public class CaseEigenvalue extends MatrixDecompositionTests {
                 }
             }
         }
+    }
+
+    /**
+     * {@link Eigenvalue.Factory#makeValuesOnly(int, boolean)}: for a symmetric matrix, R064 chooses
+     * {@link HermitianEvD} from a larger size than {@link Eigenvalue.Factory#make(int, boolean)} does, and
+     * {@link RawEigenvalue} below that. The eigenvalues, the trace and the determinant are the same. Only
+     * those are tested for the values-only instance – the rest is outside its contract. The other factories
+     * choose as make does.
+     */
+    @Test
+    public void testValuesOnlyFactory() {
+
+        NumberContext accuracy = NumberContext.of(10);
+
+        // The typical size is not a limit – this instance is reused for all sizes
+        Eigenvalue<Double> reused = Eigenvalue.R064.makeValuesOnly(10, true);
+
+        for (int dim : new int[] { 10, 70, 71, 100, 152, 175, 176, 200 }) {
+
+            R064Store matrix = R064Store.FACTORY.makeSPD(dim);
+
+            Eigenvalue<Double> full = Eigenvalue.R064.make(dim, true);
+            Eigenvalue<Double> valuesOnly = Eigenvalue.R064.makeValuesOnly(dim, true);
+
+            TestUtils.assertEquals("make " + dim, dim > 70 || SYEVD.isNative(true, dim), full instanceof HermitianEvD);
+            TestUtils.assertEquals("makeValuesOnly " + dim, dim > 175 || SYEVD.isNative(false, dim), valuesOnly instanceof HermitianEvD);
+
+            full.computeValuesOnly(matrix);
+            TestUtils.assertTrue(valuesOnly.computeValuesOnly(matrix));
+            TestUtils.assertTrue(valuesOnly.isComputed());
+            TestUtils.assertEquals("eigenvalues " + dim, full.getEigenvalues(), valuesOnly.getEigenvalues(), accuracy);
+            TestUtils.assertEquals("trace " + dim, full.getTrace(), valuesOnly.getTrace(), accuracy);
+            TestUtils.assertEquals("determinant " + dim, full.getDeterminant(), valuesOnly.getDeterminant(), accuracy);
+
+            double[] realParts = new double[dim];
+            double[] imaginaryParts = new double[dim];
+            valuesOnly.getEigenvalues(realParts, Optional.of(imaginaryParts));
+            for (int i = 0; i < dim; i++) {
+                TestUtils.assertEquals("real part " + dim, full.getEigenvalues().get(i).getReal(), realParts[i], accuracy);
+                TestUtils.assertEquals("imaginary part " + dim, full.getEigenvalues().get(i).getImaginary(), imaginaryParts[i], accuracy);
+            }
+
+            TestUtils.assertTrue(reused.computeValuesOnly(matrix));
+            TestUtils.assertEquals("reused " + dim, full.getEigenvalues(), reused.getEigenvalues(), accuracy);
+
+            valuesOnly.reset();
+            TestUtils.assertFalse(valuesOnly.isComputed());
+
+            // BasicMatrix computes the eigenvalues only (without a cached decomposition) with makeValuesOnly
+            TestUtils.assertEquals("BasicMatrix " + dim, full.getEigenvalues(), MatrixR064.FACTORY.copy(matrix).getEigenvalues(), accuracy);
+        }
+
+        TestUtils.assertEquals(Eigenvalue.C128.make(10, true).getClass(), Eigenvalue.C128.makeValuesOnly(10, true).getClass());
+        TestUtils.assertEquals(Eigenvalue.R064.make(10, false).getClass(), Eigenvalue.R064.makeValuesOnly(10, false).getClass());
     }
 
 }

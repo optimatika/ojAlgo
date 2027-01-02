@@ -25,6 +25,7 @@ import static org.ojalgo.function.constant.PrimitiveMath.*;
 
 import org.ojalgo.array.operation.ArrayOperation;
 import org.ojalgo.function.special.MissingMath;
+import org.ojalgo.scalar.Scalar;
 
 /**
  * LAPACK {@code ?steqr}: the eigenvalues, and the plane rotations that make the eigenvectors, of a symmetric
@@ -51,6 +52,10 @@ public abstract class STEQR implements LAPACK {
     static final class JVM {
 
         /**
+         * 2<sup>400</sup>, the square of it, or of its inverse, is well within the range of double
+         */
+        private static final double LARGE = 0x1.0p400;
+        /**
          * sqrt(2<sup>1021</sup>), a square below it can't overflow, nor a sum of two such squares
          */
         private static final double ROOT_LARGEST = Math.sqrt(ONE / MACHINE_SMALLEST / TWO);
@@ -58,17 +63,16 @@ public abstract class STEQR implements LAPACK {
          * sqrt(2<sup>-1022</sup>), a square above it is a normal number
          */
         private static final double ROOT_SMALLEST = Math.sqrt(MACHINE_SMALLEST);
-
         /**
-         * sqrt(x<sup>2</sup>+y<sup>2</sup>), directly when both are within the safe range, otherwise scaled.
+         * 2<sup>600</sup>, scales anything larger than {@link #LARGE}, or smaller than its inverse, to where
+         * it can be squared
          */
-        static double hypot(final double x, final double y) {
-            double absX = Math.abs(x);
-            double absY = Math.abs(y);
-            if (absX > ROOT_SMALLEST && absX < ROOT_LARGEST && absY > ROOT_SMALLEST && absY < ROOT_LARGEST) {
-                return Math.sqrt(x * x + y * y);
-            }
-            return MissingMath.hypot(x, y);
+        private static final double SCALE = 0x1.0p600;
+
+        private static <N extends Scalar<N>> N hypot(final N x, final N y, final double scale, final double inverse) {
+            Scalar<N> scaledX = x.multiply(scale);
+            Scalar<N> scaledY = y.multiply(scale);
+            return JVM.sqrt(scaledX.multiply(scaledX).add(scaledY.multiply(scaledY))).multiply(inverse).get();
         }
 
         /**
@@ -152,6 +156,32 @@ public abstract class STEQR implements LAPACK {
 
             // z(l) := cos * z(l) + sin * z(l+1), z(l+1) := -sin * z(l) + cos * z(l+1)
             rotations.rotateColumns(l, l + 1, cos, -sin);
+        }
+
+        /**
+         * sqrt(x<sup>2</sup>+y<sup>2</sup>), directly when both are within the safe range, otherwise scaled.
+         */
+        static double hypot(final double x, final double y) {
+            double absX = Math.abs(x);
+            double absY = Math.abs(y);
+            if (absX > ROOT_SMALLEST && absX < ROOT_LARGEST && absY > ROOT_SMALLEST && absY < ROOT_LARGEST) {
+                return Math.sqrt(x * x + y * y);
+            }
+            return MissingMath.hypot(x, y);
+        }
+
+        /**
+         * sqrt(x<sup>2</sup>+y<sup>2</sup>), for real x and y, calculated in the number type.
+         */
+        static <N extends Scalar<N>> N hypot(final N x, final N y) {
+            double largest = Math.max(x.norm(), y.norm());
+            if (largest > LARGE) {
+                return JVM.hypot(x, y, ONE / SCALE, SCALE);
+            } else if (largest < ONE / LARGE) {
+                return JVM.hypot(x, y, SCALE, ONE / SCALE);
+            } else {
+                return JVM.sqrt(x.multiply(x).add(y.multiply(y)));
+            }
         }
 
         /**
@@ -249,6 +279,105 @@ public abstract class STEQR implements LAPACK {
             } // End main loop - l
         }
 
+        /**
+         * The pure Java implementation of
+         * {@link STEQR#invoke(Scalar[], Scalar[], RotateColumns.Generic, Scalar.Factory)}, without argument
+         * checks. 2-by-2 blocks are iterated on as any other.
+         */
+        static <N extends Scalar<N>> void invoke(final N[] d, final N[] e, final RotateColumns.Generic<N> rotations, final Scalar.Factory<N> scalar) {
+
+            int size = d.length;
+            int limit = size - 1;
+
+            N zero = scalar.zero().get();
+            N one = scalar.one().get();
+
+            Scalar<N> shift = zero;
+            double magnitude = ZERO;
+
+            for (int l = 0; l < size; l++) {
+
+                // Find small subdiagonal element
+                magnitude = Math.max(magnitude, d[l].norm() + e[l].norm());
+                double epsilon = scalar.epsilon() * magnitude;
+
+                int m = l;
+                while (m < limit && e[m].norm() > epsilon) {
+                    m++;
+                }
+
+                // If m == l, d[l] is an eigenvalue, otherwise iterate.
+                if (l < m) {
+                    do {
+
+                        // Compute implicit shift
+
+                        N d_l = d[l];
+                        N e_l = e[l];
+
+                        Scalar<N> p = d[l + 1].subtract(d_l).divide(e_l.add(e_l));
+                        Scalar<N> r = JVM.hypot(p.get(), one);
+                        N sum = p.doubleValue() < ZERO ? p.subtract(r).get() : p.add(r).get();
+
+                        d[l] = e_l.divide(sum).get();
+                        d[l + 1] = e_l.multiply(sum).get();
+                        N increment = d_l.subtract(d[l]).get();
+                        for (int i = l + 2; i < size; i++) {
+                            d[i] = d[i].subtract(increment).get();
+                        }
+                        shift = shift.add(increment);
+
+                        // Implicit QL transformation
+
+                        N cos1 = one, sin1 = zero;
+
+                        p = d[m];
+                        for (int i = m - 1; i >= l; i--) {
+
+                            N d_i = d[i];
+                            N e_i = e[i];
+
+                            r = JVM.hypot(p.get(), e_i);
+
+                            e[i + 1] = sin1.multiply(r).get();
+
+                            N cos2 = cos1;
+
+                            cos1 = p.divide(r).get();
+                            sin1 = e_i.divide(r).get();
+
+                            d[i + 1] = cos2.multiply(p).add(sin1.multiply(cos1.multiply(cos2).multiply(e_i).add(sin1.multiply(d_i)))).get();
+
+                            p = cos1.multiply(d_i).subtract(sin1.multiply(cos2).multiply(e_i));
+
+                            // Accumulate transformation - rotate the eigenvector matrix
+                            rotations.rotateColumns(i, i + 1, cos1, sin1);
+                        }
+
+                        d[l] = cos1.multiply(p).get();
+                        e[l] = sin1.multiply(p).get();
+
+                    } while (e[l].norm() > epsilon); // Check for convergence
+                }
+
+                d[l] = d[l].add(shift).get();
+                e[l] = zero;
+            }
+        }
+
+        /**
+         * The square root of a non-negative number, calculated in the number type: a Newton step, from the
+         * square root in double precision, doubles the number of correct digits.
+         */
+        static <N extends Scalar<N>> N sqrt(final Scalar<N> value) {
+            double estimate = Math.sqrt(value.doubleValue());
+            if (estimate > ZERO) {
+                return value.divide(estimate).add(estimate).divide(TWO).get();
+            } else {
+                return value.get();
+            }
+        }
+
     }
 
     /**
@@ -271,6 +400,17 @@ public abstract class STEQR implements LAPACK {
         ArrayOperation.checkArgument("STEQR", "e", e.length >= d.length);
 
         JVM.invoke(d, e, rotations);
+    }
+
+    /**
+     * As {@link #invoke(double[], double[], RotateColumns)}, calculated in some other number type, to the
+     * precision given by its {@link Scalar.Factory#epsilon()}. The elements of T must be real.
+     */
+    public static <N extends Scalar<N>> void invoke(final N[] d, final N[] e, final RotateColumns.Generic<N> rotations, final Scalar.Factory<N> scalar) {
+
+        ArrayOperation.checkArgument("STEQR", "e", e.length >= d.length);
+
+        JVM.invoke(d, e, rotations, scalar);
     }
 
 }
