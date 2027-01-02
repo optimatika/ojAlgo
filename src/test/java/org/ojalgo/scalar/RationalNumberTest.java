@@ -23,6 +23,7 @@ package org.ojalgo.scalar;
 
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.util.Random;
 
 import org.junit.jupiter.api.Test;
@@ -36,6 +37,12 @@ import org.ojalgo.function.constant.RationalMath;
 public class RationalNumberTest extends ScalarTests {
 
     private static final Random RANDOM = new Random();
+
+    private static void assertRounded(final BigDecimal expected, final RationalNumber actual) {
+        BigDecimal error = actual.toBigDecimal().subtract(expected).abs();
+        BigDecimal limit = expected.abs().multiply(new BigDecimal("2.0E-19"));
+        TestUtils.assertTrue(expected + " != " + actual.toBigDecimal(), error.compareTo(limit) <= 0);
+    }
 
     private static RationalNumber rational2(final double d) {
         final boolean negative = d < 0;
@@ -107,6 +114,52 @@ public class RationalNumberTest extends ScalarTests {
         double myAct = tmpVal1.invert().doubleValue();
 
         TestUtils.assertEquals(myExp, myAct, PrimitiveMath.MACHINE_EPSILON);
+    }
+
+    /**
+     * {@link Long#MIN_VALUE} can't be negated. The operations used to overflow, return the wrong sign, or
+     * create an instance with a negative denominator.
+     */
+    @Test
+    public void testMinValue() {
+
+        RationalNumber min = RationalNumber.MIN_VALUE;
+        RationalNumber third = RationalNumber.of(Long.MIN_VALUE, 3L);
+        RationalNumber half = RationalNumber.of(1L, 2L);
+
+        TestUtils.assertTrue(RationalNumber.NEGATIVE_INFINITY.equals(min.multiply(RationalNumber.TWO)));
+        TestUtils.assertTrue(RationalNumber.POSITIVE_INFINITY.equals(min.multiply(RationalNumber.NEG)));
+        TestUtils.assertTrue(RationalNumber.POSITIVE_INFINITY.equals(min.multiply(min)));
+        TestUtils.assertTrue(RationalNumber.POSITIVE_INFINITY.equals(min.power(2)));
+        TestUtils.assertTrue(min.equals(min.multiply(RationalNumber.ONE)));
+        TestUtils.assertTrue(RationalNumber.of(-(1L << 62), 1L).equals(min.multiply(half)));
+
+        TestUtils.assertTrue(third.equals(min.divide(RationalNumber.of(3L, 1L))));
+        TestUtils.assertTrue(RationalNumber.POSITIVE_INFINITY.equals(min.divide(RationalNumber.NEG)));
+        TestUtils.assertTrue(RationalNumber.ONE.equals(min.divide(min)));
+        TestUtils.assertTrue(RationalNumber.ZERO.equals(RationalNumber.ONE.divide(min)));
+        TestUtils.assertTrue(RationalNumber.of(-1L, 1L << 62).equals(RationalNumber.TWO.divide(min)));
+
+        TestUtils.assertTrue(RationalNumber.valueOf(-Long.MAX_VALUE).equals(min.add(RationalNumber.ONE)));
+        TestUtils.assertTrue(RationalNumber.valueOf(-Long.MAX_VALUE).equals(min.add(half)));
+        TestUtils.assertTrue(RationalNumber.NEG.equals(min.add(RationalNumber.MAX_VALUE)));
+        TestUtils.assertTrue(RationalNumber.NEGATIVE_INFINITY.equals(min.subtract(RationalNumber.ONE)));
+        TestUtils.assertTrue(RationalNumber.POSITIVE_INFINITY.equals(RationalNumber.ONE.subtract(min)));
+        TestUtils.assertTrue(RationalNumber.ZERO.equals(min.subtract(min)));
+
+        TestUtils.assertTrue(RationalNumber.POSITIVE_INFINITY.equals(min.negate()));
+        TestUtils.assertTrue(RationalNumber.ZERO.equals(min.invert()));
+        TestUtils.assertEquals(0x1.0p63 / 3.0, third.negate().doubleValue());
+        TestUtils.assertEquals(-3.0 / 0x1.0p63, third.invert().doubleValue());
+
+        TestUtils.assertTrue(RationalNumber.of(-(1L << 62), 3L).equals(RationalNumber.of(Long.MIN_VALUE, 6L)));
+        TestUtils.assertTrue(RationalNumber.of(1L << 61, 1L).equals(RationalNumber.of(Long.MIN_VALUE, -4L)));
+        TestUtils.assertTrue(RationalNumber.POSITIVE_INFINITY.equals(RationalNumber.of(Long.MIN_VALUE, -1L)));
+        TestUtils.assertTrue(RationalNumber.ONE.equals(RationalNumber.of(Long.MIN_VALUE, Long.MIN_VALUE)));
+        TestUtils.assertTrue(RationalNumber.of(-3L, 1L << 62).equals(RationalNumber.of(6L, Long.MIN_VALUE)));
+
+        TestUtils.assertTrue(min.equals(RationalNumber.valueOf(Long.MIN_VALUE)));
+        TestUtils.assertTrue(min.equals(RationalNumber.valueOf((double) Long.MIN_VALUE)));
     }
 
     @Test
@@ -208,6 +261,45 @@ public class RationalNumberTest extends ScalarTests {
         }
     }
 
+    /**
+     * When the exact numerator or denominator is too large for a long both have to be rounded. That used to
+     * lose more digits the further from 1 the result was.
+     */
+    @Test
+    public void testRoundedResults() {
+
+        MathContext context = MathContext.DECIMAL128;
+
+        for (int exponent1 = -30; exponent1 <= 30; exponent1++) {
+            for (int exponent2 = -30; exponent2 <= 30; exponent2++) {
+
+                RationalNumber arg1 = RationalNumber.valueOf(Math.scalb(4.0 / 3.0, exponent1));
+                RationalNumber arg2 = RationalNumber.valueOf(-Math.scalb(PrimitiveMath.SQRT_TWO, exponent2));
+
+                BigDecimal numer1 = BigDecimal.valueOf(arg1.getNumerator());
+                BigDecimal denom1 = BigDecimal.valueOf(arg1.getDenominator());
+                BigDecimal numer2 = BigDecimal.valueOf(arg2.getNumerator());
+                BigDecimal denom2 = BigDecimal.valueOf(arg2.getDenominator());
+
+                BigDecimal product1 = numer1.multiply(denom2);
+                BigDecimal product2 = numer2.multiply(denom1);
+                BigDecimal denom = denom1.multiply(denom2);
+
+                RationalNumberTest.assertRounded(product1.add(product2).divide(denom, context), arg1.add(arg2));
+                RationalNumberTest.assertRounded(product1.subtract(product2).divide(denom, context), arg1.subtract(arg2));
+                RationalNumberTest.assertRounded(numer1.multiply(numer2).divide(denom, context), arg1.multiply(arg2));
+                RationalNumberTest.assertRounded(product1.divide(product2, context), arg1.divide(arg2));
+            }
+        }
+
+        // Used to be infinity, and 1 / 9.1E18
+        RationalNumber large = RationalNumber.valueOf(6_500_000_000_000_000_000L).add(RationalNumber.of(1L, 3L));
+        TestUtils.assertTrue(large.toString(), RationalNumber.valueOf(6_500_000_000_000_000_000L).equals(large));
+        TestUtils.assertTrue(RationalNumber.of(1L, 6_500_000_000_000_000_000L).equals(large.invert()));
+        RationalNumber small = RationalNumber.of(1L, 6_500_000_000_000_000_000L).multiply(RationalNumber.of(3_000_000_001L, 3_000_000_002L));
+        TestUtils.assertTrue(small.toString(), RationalNumber.of(1L, 6_500_000_002_166_666_666L).equals(small));
+    }
+
     @Test
     public void testSubtract() {
 
@@ -283,6 +375,19 @@ public class RationalNumberTest extends ScalarTests {
             TestUtils.assertTrue(number, RationalNumber.ZERO.equals(RationalNumber.valueOf(new BigDecimal(number))));
         }
 
+        // Used to give a finite number with some of the exponents, e.g. 5.4E15 rather than infinity with 1E35
+        for (int exponent = 63; exponent <= Double.MAX_EXPONENT; exponent++) {
+            for (double significand : new double[] { 1.0, 1.5, Math.nextDown(2.0) }) {
+
+                double value = Math.scalb(significand, exponent);
+
+                TestUtils.assertTrue(Double.toString(value), RationalNumber.POSITIVE_INFINITY.equals(RationalNumber.valueOf(value)));
+                if (-value != Long.MIN_VALUE) {
+                    TestUtils.assertTrue(Double.toString(-value), RationalNumber.NEGATIVE_INFINITY.equals(RationalNumber.valueOf(-value)));
+                }
+            }
+        }
+
         // The limits are still exact
         TestUtils.assertTrue(RationalNumber.MAX_VALUE.equals(RationalNumber.valueOf(BigDecimal.valueOf(Long.MAX_VALUE))));
         TestUtils.assertTrue(RationalNumber.MIN_VALUE.equals(RationalNumber.valueOf(BigDecimal.valueOf(Long.MIN_VALUE))));
@@ -307,6 +412,37 @@ public class RationalNumberTest extends ScalarTests {
         TestUtils.assertTrue(RationalNumber.ZERO.equals(atto.multiply(milli)));
         TestUtils.assertTrue(RationalNumber.ZERO.equals(atto.negate().multiply(milli)));
         TestUtils.assertTrue(positive.multiply(positive).negate().equals(positive.multiply(negative)));
+    }
+
+    /**
+     * With numbers smaller than about 1E-3 the exact denominator can be too large for a long. The smaller the
+     * number the fewer correct digits there used to be, e.g. 9 rather than 17 with 2E-10.
+     */
+    @Test
+    public void testValueOfSmall() {
+
+        for (double significand : new double[] { 1.0, Math.nextUp(1.0), 1.1, 4.0 / 3.0, PrimitiveMath.SQRT_TWO, 1.5, PrimitiveMath.GOLDEN_RATIO, 1.9,
+                Math.nextDown(2.0) }) {
+            for (int exponent = -62; exponent < 0; exponent++) {
+
+                double value = Math.scalb(significand, exponent);
+
+                RationalNumber positive = RationalNumber.valueOf(value);
+                RationalNumber negative = RationalNumber.valueOf(-value);
+
+                TestUtils.assertTrue(value + " != " + positive, value == positive.doubleValue());
+                TestUtils.assertTrue(-value + " != " + negative, -value == negative.doubleValue());
+                TestUtils.assertTrue(positive.negate().equals(negative));
+            }
+        }
+
+        TestUtils.assertTrue(RationalNumber.of(1L, 1L << 62).equals(RationalNumber.valueOf(0x1.0p-62)));
+        TestUtils.assertTrue(Math.nextUp(0x1.0p-63) == RationalNumber.valueOf(Math.nextUp(0x1.0p-63)).doubleValue());
+
+        for (double value : new double[] { 0x1.0p-63, 1E-19, 1E-100, Double.MIN_NORMAL, Double.MIN_VALUE, 0.0 }) {
+            TestUtils.assertTrue(RationalNumber.ZERO.equals(RationalNumber.valueOf(value)));
+            TestUtils.assertTrue(RationalNumber.ZERO.equals(RationalNumber.valueOf(-value)));
+        }
     }
 
 }

@@ -87,6 +87,10 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 #### org.ojalgo.scalar
 
 - `Quadruple` lost about 8 of its 32 digits when an operand was a `double`, or had been created from one with `valueOf(double)` – unless it was a small whole number. `valueOf(double)` also returned NaN for values larger than about 1E300.
+- `RationalNumber.valueOf(double)` lost digits with numbers smaller than about 1E-3, more the smaller the number – e.g. only 9 digits were correct with 2E-10. Now `doubleValue()` returns exactly the same number, down to about 1.1E-19 – anything smaller is still zero.
+- `RationalNumber.valueOf(double)` returned a finite number, rather than infinity, for some numbers too large for a `long` – e.g. `valueOf(1E35)` gave 5.4E15.
+- `RationalNumber`: when the exact result of `add`, `subtract`, `multiply` or `divide` didn't fit, digits were lost – more the further from 1 the result was – and results close to the largest and smallest possible became infinity or zero. Now at least 18 digits are correct. The same goes for `valueOf(..)` with a `BigDecimal`, and `parse(..)`. Operations where the result has to be rounded take 20–60% longer.
+- `RationalNumber`: calculations with `MIN_VALUE`, or any other instance with `Long.MIN_VALUE` as the numerator, could overflow or get the wrong sign – e.g. `MIN_VALUE.multiply(TWO)` gave 0 rather than negative infinity – and `invert()` created an invalid instance. So could `of(long, long)` when one of the arguments was `Long.MIN_VALUE`. `valueOf(double)` with -2^63 now returns `MIN_VALUE`, rather than negative infinity.
 
 #### org.ojalgo.series
 

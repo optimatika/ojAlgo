@@ -22,7 +22,6 @@
 package org.ojalgo.scalar;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.ojalgo.TestUtils;
 import org.ojalgo.function.constant.PrimitiveMath;
@@ -34,7 +33,8 @@ import org.ojalgo.type.context.NumberContext;
  */
 public class FundamentalScalarTest extends ScalarTests {
 
-    private static final Uniform UNIFORM = new Uniform(0, 4);
+    private static final Uniform BASE = new Uniform(0.5, 3.5);
+    private static final Uniform EXPONENT = new Uniform(0, 4);
 
     static NumberContext CONTEXT = NumberContext.of(12, 14);
 
@@ -69,7 +69,6 @@ public class FundamentalScalarTest extends ScalarTests {
     }
 
     @Test
-    @Tag("unstable")
     public void testAdd() {
 
         final double tmpExp = value1 + value2;
@@ -106,7 +105,6 @@ public class FundamentalScalarTest extends ScalarTests {
     }
 
     @Test
-    @Tag("unstable")
     public void testDivide() {
 
         final double tmpExp = value1 / value2;
@@ -144,7 +142,6 @@ public class FundamentalScalarTest extends ScalarTests {
     }
 
     @Test
-    @Tag("unstable")
     public void testMultiply() {
 
         final double tmpExp = value1 * value2;
@@ -167,7 +164,6 @@ public class FundamentalScalarTest extends ScalarTests {
     }
 
     @Test
-    @Tag("unstable")
     public void testNegate() {
 
         final double tmpExp = -value1;
@@ -301,10 +297,14 @@ public class FundamentalScalarTest extends ScalarTests {
         TestUtils.assertEquals("Rational", expected, rational.doubleValue(), CONTEXT);
     }
 
+    /**
+     * The magnitude is between 1/16 and 256, so that all results are well within the range of
+     * {@link RationalNumber}.
+     */
     private double makeRandom() {
 
-        final double tmpbase = UNIFORM.doubleValue();
-        final double tmpExp = UNIFORM.doubleValue();
+        final double tmpbase = BASE.doubleValue();
+        final double tmpExp = EXPONENT.doubleValue();
 
         if (tmpbase > tmpExp) {
             return PrimitiveMath.POW.invoke(tmpbase, tmpExp);

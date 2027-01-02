@@ -78,6 +78,7 @@ public final class RationalNumber implements SelfDeclaringScalar<RationalNumber>
     private static final String DIVIDE = " / ";
     private static final String LEFT = "(";
     private static final int MAX_BITS = BigInteger.valueOf(Long.MAX_VALUE).bitLength();
+    private static final BigInteger MAX_LONG = BigInteger.valueOf(Long.MAX_VALUE);
     private static final String RIGHT = ")";
     private static final long SAFE_LIMIT = Math.round(Math.sqrt(Long.MAX_VALUE / 2L));
 
@@ -109,6 +110,9 @@ public final class RationalNumber implements SelfDeclaringScalar<RationalNumber>
             }
         } else if (numerator == 0L) {
             return ZERO;
+        } else if (numerator == Long.MIN_VALUE || denominator == Long.MIN_VALUE) {
+            // Can't be negated
+            return RationalNumber.of(BigInteger.valueOf(numerator), BigInteger.valueOf(denominator));
         }
 
         final long gcd = RationalNumber.gcd(numerator, denominator);
@@ -171,6 +175,12 @@ public final class RationalNumber implements SelfDeclaringScalar<RationalNumber>
         }
     }
 
+    /**
+     * The numerator and denominator are both {@code long}. A small number that cannot be represented exactly
+     * is approximated, so that {@link #doubleValue()} returns the same {@code double}. If the magnitude is
+     * 2<sup>-63</sup> or less the result is {@link #ZERO}. Numbers outside the range of a {@code long} give
+     * {@link #POSITIVE_INFINITY} or {@link #NEGATIVE_INFINITY}.
+     */
     public static RationalNumber valueOf(final double value) {
 
         if (Double.isNaN(value)) {
@@ -179,6 +189,8 @@ public final class RationalNumber implements SelfDeclaringScalar<RationalNumber>
             return POSITIVE_INFINITY;
         } else if (value == Double.NEGATIVE_INFINITY) {
             return NEGATIVE_INFINITY;
+        } else if (value == Long.MIN_VALUE) {
+            return MIN_VALUE;
         }
 
         final long bits = Double.doubleToLongBits(value);
@@ -193,11 +205,10 @@ public final class RationalNumber implements SelfDeclaringScalar<RationalNumber>
         int exponent = e - 1075;
 
         if (exponent >= 0) {
-            final long numerator = m << exponent;
-            if ((numerator >> exponent) != m) {
+            if (exponent >= Long.numberOfLeadingZeros(m)) {
                 return s > 0 ? RationalNumber.POSITIVE_INFINITY : RationalNumber.NEGATIVE_INFINITY;
             }
-            return new RationalNumber(s * numerator, 1L);
+            return new RationalNumber(s * (m << exponent), 1L);
         }
 
         // Since denominator is a power of 2, GCD can only be power of two, so we simplify by dividing by 2
@@ -208,13 +219,7 @@ public final class RationalNumber implements SelfDeclaringScalar<RationalNumber>
         }
         // Avoiding the the denominator overflow
         if (-exponent >= MAX_BITS) {
-            final BigInteger denom = BigInteger.ONE.shiftLeft(-exponent);
-            final BigInteger maxlong = BigInteger.valueOf(Long.MAX_VALUE);
-            final BigInteger factor = denom.divide(maxlong);
-            if (factor.compareTo(maxlong) > 0) {
-                return ZERO;
-            }
-            return new RationalNumber((s * m) / factor.longValueExact(), Long.MAX_VALUE);
+            return RationalNumber.approximate(BigInteger.valueOf(s * m), BigInteger.ONE.shiftLeft(-exponent));
         }
         return new RationalNumber(s * m, 1L << -exponent);
     }
@@ -235,6 +240,36 @@ public final class RationalNumber implements SelfDeclaringScalar<RationalNumber>
         final BigInteger retDenom = denom1.multiply(denom2);
 
         return RationalNumber.of(retNumer, retDenom);
+    }
+
+    /**
+     * The numerator, the denominator, or both, are too large for a {@code long}. The denominator must be
+     * positive, and the numerator not zero. The relative error is less than 2<sup>-62</sup>. If the magnitude
+     * is 2<sup>-63</sup> or less the result is zero, and if it is 2<sup>63</sup> or more the result is
+     * infinite.
+     */
+    private static RationalNumber approximate(final BigInteger numer, final BigInteger denom) {
+
+        final BigInteger magnitude = numer.abs();
+        final boolean fraction = magnitude.compareTo(denom) < 0;
+
+        final BigInteger smaller = fraction ? magnitude : denom;
+        final BigInteger larger = fraction ? denom : magnitude;
+
+        final BigInteger scaledSmaller = smaller.shiftLeft(MAX_BITS).subtract(BigInteger.ONE).divide(larger);
+        if (scaledSmaller.signum() == 0) {
+            if (fraction) {
+                return ZERO;
+            }
+            return numer.signum() == -1 ? NEGATIVE_INFINITY : POSITIVE_INFINITY;
+        }
+        // Derived from the rounded value, so that the ratio is kept
+        final BigInteger scaledLarger = scaledSmaller.multiply(larger).add(smaller.shiftRight(1)).divide(smaller).min(MAX_LONG);
+
+        final long retNumer = (fraction ? scaledSmaller : scaledLarger).longValueExact();
+        final long retDenom = (fraction ? scaledLarger : scaledSmaller).longValueExact();
+
+        return RationalNumber.of(numer.signum() == -1 ? -retNumer : retNumer, retDenom);
     }
 
     private static RationalNumber divide(final RationalNumber arg1, final RationalNumber arg2) {
@@ -307,15 +342,11 @@ public final class RationalNumber implements SelfDeclaringScalar<RationalNumber>
             denom = denom.negate();
         }
 
-        final int bits = Math.max(numer.bitLength(), denom.bitLength());
-        if (bits > MAX_BITS) {
-            final int shift = bits - MAX_BITS;
-            // Shifting a negative number rounds it down, away from zero
-            numer = numer.signum() == -1 ? numer.negate().shiftRight(shift).negate() : numer.shiftRight(shift);
-            denom = denom.shiftRight(shift);
+        if (Math.max(numer.bitLength(), denom.bitLength()) > MAX_BITS) {
+            return RationalNumber.approximate(numer, denom);
         }
 
-        return RationalNumber.of(numer.longValueExact(), denom.longValueExact());
+        return new RationalNumber(numer.longValueExact(), denom.longValueExact());
     }
 
     private static RationalNumber rational(final double d, final double error, final int depthLimit) {
@@ -548,6 +579,9 @@ public final class RationalNumber implements SelfDeclaringScalar<RationalNumber>
 
     @Override
     public RationalNumber invert() {
+        if (myNumerator == Long.MIN_VALUE) {
+            return RationalNumber.of(myDenominator, myNumerator);
+        }
         return this.sign() >= 0 ? new RationalNumber(myDenominator, myNumerator) : new RationalNumber(-myDenominator, -myNumerator);
     }
 
@@ -601,6 +635,9 @@ public final class RationalNumber implements SelfDeclaringScalar<RationalNumber>
 
     @Override
     public RationalNumber negate() {
+        if (myNumerator == Long.MIN_VALUE) {
+            return RationalNumber.of(myNumerator, -myDenominator);
+        }
         return new RationalNumber(-myNumerator, myDenominator);
     }
 
@@ -709,6 +746,9 @@ public final class RationalNumber implements SelfDeclaringScalar<RationalNumber>
     }
 
     private long size() {
+        if (myNumerator == Long.MIN_VALUE) {
+            return Long.MAX_VALUE;
+        }
         return Math.max(Math.abs(myNumerator), myDenominator);
     }
 
