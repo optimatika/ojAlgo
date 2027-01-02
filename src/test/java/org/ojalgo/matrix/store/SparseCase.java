@@ -266,4 +266,20 @@ public class SparseCase extends NonPhysicalTest {
         }
     }
 
+    @Test
+    public void testMultiplyOffsets() {
+
+        SparseStore<Double> sparse = SparseStore.R064.make(3, 3);
+        sparse.set(0, 2, 1.0);
+        sparse.set(1, 1, 2.0);
+        sparse.set(2, 0, 3.0);
+        sparse.set(2, 2, 4.0);
+
+        PhysicalStore<Double> dense = R064Store.FACTORY.copy(sparse);
+        PhysicalStore<Double> other = R064Store.FACTORY.makeFilled(3, 3, Uniform.standard());
+
+        TestUtils.assertEquals(dense.offsets(2, 0).multiply(other), sparse.offsets(2, 0).multiply(other));
+        TestUtils.assertEquals(other.multiply(dense.offsets(0, 2)), other.multiply(sparse.offsets(0, 2)));
+    }
+
 }
