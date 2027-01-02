@@ -39,6 +39,7 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 #### org.ojalgo.random
 
+- `FrequencyMap.elements()` returns an unmodifiable view. Removing elements through the returned set did not update the population size, and now throws an `UnsupportedOperationException` – use `retainIf(..)` instead.
 - `GaussianProcess.getDistribution(double)` returns the distribution at the last key plus the argument, which is how `RandomProcess` defines it. Previously the argument was the key itself. The same goes for `getExpected()`, `getVariance()`, `getStandardDeviation()` and the confidence quantiles, which are for 1.0 after the last key. Results are different unless the last key is 0. To get the distribution at specific keys use `getDistribution(Double...)`, which has not changed – with an array if there is only one key.
 
 ### Fixed

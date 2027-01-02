@@ -21,6 +21,7 @@
  */
 package org.ojalgo.random;
 
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -82,10 +83,12 @@ public final class FrequencyMap<T> {
     }
 
     /**
-     * @return All known elements
+     * To remove elements use {@link #retainIf(FrequencyPredicate)} or {@link #reset()}.
+     *
+     * @return An unmodifiable view of all known elements
      */
     public Set<T> elements() {
-        return myMap.keySet();
+        return Collections.unmodifiableSet(myMap.keySet());
     }
 
     /**

@@ -21,10 +21,29 @@
  */
 package org.ojalgo.random;
 
+import java.util.Set;
+
 import org.junit.jupiter.api.Test;
 import org.ojalgo.TestUtils;
 
 public class FrequencyMapTest extends RandomTests {
+
+    @Test
+    public void testElementsIsUnmodifiableView() {
+
+        FrequencyMap<String> frequencies = new FrequencyMap<>();
+        frequencies.add("A", 6);
+
+        Set<String> elements = frequencies.elements();
+        frequencies.add("B", 3);
+
+        TestUtils.assertEquals(Set.of("A", "B"), elements);
+
+        TestUtils.assertThrows(UnsupportedOperationException.class, () -> elements.remove("B"));
+
+        TestUtils.assertEquals(2, frequencies.numberOfKnownKeys());
+        TestUtils.assertEquals(9L, frequencies.populationSize());
+    }
 
     @Test
     public void testRetainIfUpdatesPopulationSize() {
