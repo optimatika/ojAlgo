@@ -48,12 +48,12 @@ final class OffsetStore<N extends Comparable<N>> extends SelectingStore<N> {
 
     @Override
     public int firstInColumn(final int col) {
-        return Math.max(base.firstInColumn(col) - myRowOffset, 0);
+        return Math.max(base.firstInColumn(myColumnOffset + col) - myRowOffset, 0);
     }
 
     @Override
     public int firstInRow(final int row) {
-        return Math.max(base.firstInRow(row) - myColumnOffset, 0);
+        return Math.max(base.firstInRow(myRowOffset + row) - myColumnOffset, 0);
     }
 
     @Override
@@ -63,12 +63,12 @@ final class OffsetStore<N extends Comparable<N>> extends SelectingStore<N> {
 
     @Override
     public int limitOfColumn(final int col) {
-        return Math.min(base.limitOfColumn(col) - myRowOffset, this.getRowDim());
+        return Math.max(base.limitOfColumn(myColumnOffset + col) - myRowOffset, 0);
     }
 
     @Override
     public int limitOfRow(final int row) {
-        return Math.min(base.limitOfRow(row) - myColumnOffset, this.getColDim());
+        return Math.max(base.limitOfRow(myRowOffset + row) - myColumnOffset, 0);
     }
 
 }
