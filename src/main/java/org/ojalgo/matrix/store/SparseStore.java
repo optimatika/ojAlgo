@@ -697,7 +697,7 @@ public final class SparseStore<N extends Comparable<N>> extends FactoryStore<N> 
                 this.nonzeros().forEach(element -> ((Mutate2D.Modifiable<?>) receiver).add(element.row(), element.get()));
             }
         } else {
-            super.reduceColumns(aggregator, receiver);
+            super.reduceRows(aggregator, receiver);
         }
     }
 
@@ -845,14 +845,14 @@ public final class SparseStore<N extends Comparable<N>> extends FactoryStore<N> 
         int counter = 0;
         if (this.isPrimitive()) {
             for (ElementView2D<N, ?> nzv : this.nonzeros()) {
-                if (nzv.row() == row) {
+                if (nzv.row() == row && nzv.column() >= col) {
                     visitor.accept(nzv.doubleValue());
                     counter++;
                 }
             }
         } else {
             for (ElementView2D<N, ?> nzv : this.nonzeros()) {
-                if (nzv.row() == row) {
+                if (nzv.row() == row && nzv.column() >= col) {
                     visitor.accept(nzv.get());
                     counter++;
                 }
