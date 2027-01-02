@@ -253,11 +253,8 @@ abstract class DenseLDL<N extends Comparable<N>, M extends PhysicalStore<N>> ext
 
         this.getInPlace().visitDiagonal(aggregator);
 
-        if (myPivot.signum() < 0) {
-            return aggregator.toScalar().negate().get();
-        } else {
-            return aggregator.get();
-        }
+        // Rows and columns are interchanged together, so the sign does not depend on the pivoting
+        return aggregator.get();
     }
 
     @Override

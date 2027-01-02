@@ -63,6 +63,7 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 #### org.ojalgo.matrix
 
+- `LDL.getDeterminant()` had the wrong sign when the pivoting did an odd number of interchanges. Rows and columns are interchanged together, so that does not change the determinant – e.g. that of `[[1, 0.5], [0.5, 2]]` was -1.75 rather than 1.75.
 - `MatrixStore.offsets(..)` looked for the nonzero elements in the wrong rows and columns when the matrix was sparse, or had some other structure – e.g. the identity matrix, and triangular, tridiagonal and Hessenberg matrices. Multiplying with the result could leave out some of the elements.
 - `SparseStore.reduceRows(..)` reduced the columns for all aggregators but `SUM`, and `aggregateRow(row, col, ..)` included the elements before `col` – e.g. the sum of `[[1, 2, 3]]` from column 1 was 6 rather than 5.
 - `SparseStore`: the `AVERAGE` of a row or a column counted all the zeros as one – e.g. the average of `[[-4, 0, 0, 5]]` was 0.33 rather than 0.25. With `SUM`, `reduceRows(..)` and `reduceColumns(..)` added to what was already in the receiver rather than replace it, and threw a `ClassCastException` if the receiver was an array.
