@@ -1888,6 +1888,90 @@ public class LAPACKTest {
     }
 
     /**
+     * The blocked Java implementation, also of ORGQR, for the sizes around where it starts to use blocks, and
+     * the larger blocks, and with what is left after the last block being of every size. Both single- and
+     * multi-threaded.
+     */
+    @Test
+    public void testGEQRFBlocked() {
+
+        int thresholdQ = GEQRF.THRESHOLD;
+        int thresholdR = BlockReflector.THRESHOLD;
+
+        try {
+
+            for (int threshold : new int[] { 6, 1_000 }) {
+
+                GEQRF.THRESHOLD = threshold;
+                BlockReflector.THRESHOLD = threshold;
+
+                for (boolean tight : BOOLEANS) {
+                    for (int[] size : new int[][] { { 18, 18 }, { 19, 19 }, { 19, 6 }, { 19, 7 }, { 20, 20 }, { 21, 21 }, { 22, 22 }, { 23, 23 }, { 200, 10 },
+                            { 10, 200 }, { 20, 200 }, { 130, 130 }, { 131, 131 }, { 133, 190 }, { 190, 133 }, { 163, 162 }, { 300, 164 } }) {
+
+                        int m = size[0];
+                        int n = size[1];
+                        int k = Math.min(m, n);
+
+                        LAPACKTest.doTestGEQRF(Implementation.JAVA, tight, m, n);
+                        LAPACKTest.doTestORGQR(Implementation.JAVA, tight, m, k, k);
+                        LAPACKTest.doTestORGQR(Implementation.JAVA, tight, m, m, k);
+                    }
+                }
+            }
+
+        } finally {
+            GEQRF.THRESHOLD = thresholdQ;
+            BlockReflector.THRESHOLD = thresholdR;
+        }
+    }
+
+    /**
+     * Elements so small, or so large, that their squares underflow or overflow: the factors are those of the
+     * matrix with ordinary elements, with R scaled.
+     */
+    @Test
+    public void testGEQRFExtremeElements() {
+        for (Implementation implementation : Implementation.values()) {
+            if (LAPACKTest.isAvailable(implementation, GEQRF.NATIVE, false)) {
+                for (int exponent : new int[] { -900, -600, -415, 415, 600, 900 }) {
+                    for (int[] size : new int[][] { { 5, 5 }, { 40, 30 }, { 30, 40 } }) {
+
+                        int m = size[0];
+                        int n = size[1];
+                        int k = Math.min(m, n);
+                        String message = "GEQRF 2^" + exponent + " " + implementation + " " + m + "x" + n;
+
+                        Storage ordinary = new Storage(new Random(m), m, n, true);
+                        double[] tauOrdinary = LAPACKTest.newTau(k, false);
+
+                        Storage extreme = new Storage(new Random(m), m, n, true);
+                        for (int j = 0; j < n; j++) {
+                            for (int i = 0; i < m; i++) {
+                                extreme.set(i, j, Math.scalb(ordinary.get(i, j), exponent));
+                            }
+                        }
+                        double[] tauExtreme = LAPACKTest.newTau(k, false);
+
+                        LAPACKTest.invokeGEQRF(implementation, m, n, ordinary, tauOrdinary, OFFSET);
+                        LAPACKTest.invokeGEQRF(implementation, m, n, extreme, tauExtreme, OFFSET);
+
+                        for (int j = 0; j < n; j++) {
+                            for (int i = 0; i < m; i++) {
+                                double actual = i <= j ? Math.scalb(extreme.get(i, j), -exponent) : extreme.get(i, j);
+                                TestUtils.assertEquals(message + " (" + i + "," + j + ")", ordinary.get(i, j), actual, 1E-10);
+                            }
+                        }
+                        for (int i = 0; i < k; i++) {
+                            TestUtils.assertEquals(message + " tau", tauOrdinary[OFFSET + i], tauExtreme[OFFSET + i], 1E-10);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * A zero column gives tau = 0 (no reflection), and the factorisation is completed.
      */
     @Test
@@ -1988,6 +2072,7 @@ public class LAPACKTest {
 
         int thresholdB = GEBRD.THRESHOLD;
         int thresholdQ = GEQRF.THRESHOLD;
+        int thresholdR = BlockReflector.THRESHOLD;
         int thresholdM = GEMM.THRESHOLD;
         int thresholdV = GEMV.THRESHOLD;
         int thresholdZ = RotationBatch.THRESHOLD;
@@ -1996,6 +2081,7 @@ public class LAPACKTest {
 
             GEBRD.THRESHOLD = 6;
             GEQRF.THRESHOLD = 6;
+            BlockReflector.THRESHOLD = 6;
             GEMM.THRESHOLD = 6;
             GEMV.THRESHOLD = 6;
             RotationBatch.THRESHOLD = 6;
@@ -2012,6 +2098,7 @@ public class LAPACKTest {
         } finally {
             GEBRD.THRESHOLD = thresholdB;
             GEQRF.THRESHOLD = thresholdQ;
+            BlockReflector.THRESHOLD = thresholdR;
             GEMM.THRESHOLD = thresholdM;
             GEMV.THRESHOLD = thresholdV;
             RotationBatch.THRESHOLD = thresholdZ;

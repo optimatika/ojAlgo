@@ -122,6 +122,7 @@ public interface MatrixOperation extends ArrayOperation {
      */
     static void setThresholdsMaxValue(final int max) {
         ApplyLDL.THRESHOLD = Math.min(max, ApplyLDL.THRESHOLD);
+        BlockReflector.THRESHOLD = Math.min(max, BlockReflector.THRESHOLD);
         FillMatchingDual.THRESHOLD = Math.min(max, FillMatchingDual.THRESHOLD);
         FillMatchingSingle.THRESHOLD = Math.min(max, FillMatchingSingle.THRESHOLD);
         GEBRD.THRESHOLD = Math.min(max, GEBRD.THRESHOLD);
@@ -157,6 +158,7 @@ public interface MatrixOperation extends ArrayOperation {
      */
     static void setThresholdsMinValue(final int min) {
         ApplyLDL.THRESHOLD = Math.max(min, ApplyLDL.THRESHOLD);
+        BlockReflector.THRESHOLD = Math.max(min, BlockReflector.THRESHOLD);
         FillMatchingDual.THRESHOLD = Math.max(min, FillMatchingDual.THRESHOLD);
         FillMatchingSingle.THRESHOLD = Math.max(min, FillMatchingSingle.THRESHOLD);
         GEBRD.THRESHOLD = Math.max(min, GEBRD.THRESHOLD);

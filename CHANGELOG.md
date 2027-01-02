@@ -55,7 +55,7 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 - `PolynomialQ128`, `PolynomialR128` and `PolynomialR256` estimated the coefficients in no more than double precision. `PolynomialR128` and `PolynomialR256` now get at least 27 correct digits in typical cases, and `PolynomialQ128` what fits in a `RationalNumber`. `PolynomialQ128` and `PolynomialR256` could also fail with an exception, when the x-values and the degree were large.
 - `PolynomialR256.estimate` on a new instance, where all coefficients are zero, estimated only the constant term – e.g. points on `1 + 2x` gave `3` rather than `1 + 2x`.
 - `PolynomialFunction.power(int)` used a discrete Fourier transform, in double precision, for powers of 5 and higher, which lost the smaller coefficients when they differ much in magnitude – e.g. the leading coefficient of `(x + 100)^8` was -3 rather than 1. `PolynomialQ128`, `PolynomialR128` and `PolynomialR256` lost their extra precision the same way.
-- `FourierSeries.estimate(..)` left out the highest frequency that the samples can determine – e.g. `sin(3x)` with 8 samples per period gave 0.
+- `FourierSeries.estimate(..)` left out the highest frequency that the samples can determine – e.g. `sin(3x)` with 8 samples per period gave 0. With only 1 or 2 samples it failed with an exception, now it returns the constant term.
 
 #### org.ojalgo.matrix
 

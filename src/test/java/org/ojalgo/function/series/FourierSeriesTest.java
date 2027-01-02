@@ -102,6 +102,15 @@ public class FourierSeriesTest extends SeriesFunctionTests {
         FourierSeriesTest.doTest(PeriodicFunction.SINE, 8);
     }
 
+    /**
+     * With 1 or 2 samples only the constant term can be determined.
+     */
+    @Test
+    public void testSingleSample() {
+        FourierSeriesTest.doTest(arg -> THREE, new SampleDomain(TWO_PI, 1));
+        FourierSeriesTest.doTest(arg -> THREE, new SampleDomain(TWO_PI, 2));
+    }
+
     @Test
     public void testSquare() {
         FourierSeriesTest.doTest(PeriodicFunction.SQUARE, 128);

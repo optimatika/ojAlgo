@@ -71,57 +71,32 @@ public abstract class GEQRF implements LAPACK {
      * implementations of other operations, never their dispatching {@code invoke} methods (that may call
      * native code).
      * <p>
-     * Unblocked: for each column, the reflector that zeroes the elements below the diagonal is generated and
-     * applied to the columns to the right, split over several threads when that is large, see
-     * {@link GEQRF#THRESHOLD}. The column is scaled by its element of largest magnitude. If what is below the
-     * diagonal is exactly 0, there is no reflector: the column is left as it is and tau(i) = 0.
+     * For each column, the reflector that zeroes the elements below the diagonal is generated and applied to
+     * the columns to the right. If what is below the diagonal is exactly 0, there is no reflector: the column
+     * is left as it is and tau(i) = 0.
+     * <p>
+     * Blocked, except for the last few columns or rows (not for other number types): the reflectors of a
+     * block of columns are applied to the other columns together, see {@link BlockReflector}. The large
+     * blocks, used when there are many columns, are themselves factorised in small blocks.
      */
     static final class JVM {
 
         private static final DivideAndConquer.Divider DIVIDER = Parallelism.CORES.newDivider();
+        /**
+         * With fewer rows than this, a reflector is applied to 4 columns at a time.
+         */
+        private static final int LONG_COLUMN = 120;
+        /**
+         * The sum of the squares of a column is used as it is, to get its norm, when it's between this and
+         * the inverse of this. Otherwise the column is scaled first.
+         */
+        private static final double SMALL_SUM = 1E-250;
 
         /**
-         * Applies H = I - tau * v * v<sup>T</sup> to rows row to m-1 of the columns from (inclusive) to
-         * (exclusive) of A.
+         * As {@link #generate(int, double[], int, int)}, but the column is first scaled by its element of
+         * largest magnitude.
          */
-        private static void reflectColumns(final int m, final double[] vector, final int offsetV, final double tau, final double[] a, final int offsetA,
-                final int lda, final int row, final int from, final int to) {
-            int count = m - row;
-            for (int j = from; j < to; j++) {
-                int column = offsetA + row + j * lda;
-                double scale = tau * DOT.JVM.invoke(count, a, column, 1, vector, offsetV, 1);
-                AXPY.JVM.invoke(count, -scale, vector, offsetV, 1, a, column, 1);
-            }
-        }
-
-        /**
-         * @see #reflectColumns(int, double[], int, double, double[], int, int, int, int, int)
-         */
-        private static <N extends Scalar<N>> void reflectColumns(final int m, final N[] vector, final int offsetV, final N tau, final N[] a, final int offsetA,
-                final int lda, final int row, final int from, final int to, final Scalar.Factory<N> scalar) {
-            for (int j = from; j < to; j++) {
-                int column = offsetA + j * lda;
-                Scalar<N> scale = scalar.zero();
-                for (int p = row; p < m; p++) {
-                    scale = scale.add(vector[offsetV + p - row].conjugate().multiply(a[column + p]));
-                }
-                scale = scale.multiply(tau);
-                for (int p = row; p < m; p++) {
-                    a[column + p] = a[column + p].subtract(vector[offsetV + p - row].multiply(scale)).get();
-                }
-            }
-        }
-
-        /**
-         * Generates the reflector for the part of a column from row k down (stored in {@code a} from index
-         * {@code column}): its first element after the reflection, and v below it, overwrite the column.
-         * There is a reflector unless the part below row k is exactly 0; then the column is left as it is.
-         * The first element after the reflection is -norm when the k:th element is positive or +0, and +norm
-         * when it is negative or -0.
-         *
-         * @return tau, or 0 when there is no reflector
-         */
-        static double generate(final int m, final double[] a, final int column, final int k) {
+        private static double generateScaled(final int m, final double[] a, final int column, final int k) {
 
             double tailInf = ZERO;
             for (int i = k + 1; i < m; i++) {
@@ -157,6 +132,140 @@ public abstract class GEQRF implements LAPACK {
             }
 
             return Math.abs(scale) / norm2;
+        }
+
+        /**
+         * One reflector at a time.
+         */
+        private static void invokeUnblocked(final int m, final int n, final double[] a, final int offsetA, final int lda, final double[] tau,
+                final int offsetTau) {
+
+            for (int k = 0, limit = Math.min(m, n); k < limit; k++) {
+
+                int column = offsetA + k * lda;
+
+                double beta = k + 1 < m ? JVM.generate(m, a, column, k) : ZERO;
+
+                tau[offsetTau + k] = beta;
+
+                if (beta != ZERO && k + 1 < n) {
+                    // v(k) = 1 temporarily in place of R(k,k), so that the column is v
+                    double diagonal = a[column + k];
+                    a[column + k] = ONE;
+                    JVM.reflect(m, a, column + k, beta, a, offsetA, lda, k, k + 1, n);
+                    a[column + k] = diagonal;
+                }
+            }
+        }
+
+        /**
+         * Applies H = I - tau * v * v<sup>T</sup> to rows row to m-1 of the columns from (inclusive) to
+         * (exclusive) of A.
+         */
+        private static void reflectColumns(final int m, final double[] vector, final int offsetV, final double tau, final double[] a, final int offsetA,
+                final int lda, final int row, final int from, final int to) {
+
+            int count = m - row;
+            int j = from;
+
+            if (count < LONG_COLUMN) {
+                for (; j + 3 < to; j += 4) {
+
+                    int column0 = offsetA + row + j * lda;
+                    int column1 = column0 + lda;
+                    int column2 = column1 + lda;
+                    int column3 = column2 + lda;
+
+                    double scale0 = ZERO, scale1 = ZERO, scale2 = ZERO, scale3 = ZERO;
+                    for (int i = 0; i < count; i++) {
+                        double v = vector[offsetV + i];
+                        scale0 = GEMM.JVM.fma(a[column0 + i], v, scale0);
+                        scale1 = GEMM.JVM.fma(a[column1 + i], v, scale1);
+                        scale2 = GEMM.JVM.fma(a[column2 + i], v, scale2);
+                        scale3 = GEMM.JVM.fma(a[column3 + i], v, scale3);
+                    }
+                    scale0 *= -tau;
+                    scale1 *= -tau;
+                    scale2 *= -tau;
+                    scale3 *= -tau;
+                    for (int i = 0; i < count; i++) {
+                        double v = vector[offsetV + i];
+                        a[column0 + i] = GEMM.JVM.fma(v, scale0, a[column0 + i]);
+                        a[column1 + i] = GEMM.JVM.fma(v, scale1, a[column1 + i]);
+                        a[column2 + i] = GEMM.JVM.fma(v, scale2, a[column2 + i]);
+                        a[column3 + i] = GEMM.JVM.fma(v, scale3, a[column3 + i]);
+                    }
+                }
+            }
+
+            for (; j < to; j++) {
+                int column = offsetA + row + j * lda;
+                double scale = tau * DOT.JVM.invoke(count, a, column, 1, vector, offsetV, 1);
+                AXPY.JVM.invoke(count, -scale, vector, offsetV, 1, a, column, 1);
+            }
+        }
+
+        /**
+         * @see #reflectColumns(int, double[], int, double, double[], int, int, int, int, int)
+         */
+        private static <N extends Scalar<N>> void reflectColumns(final int m, final N[] vector, final int offsetV, final N tau, final N[] a, final int offsetA,
+                final int lda, final int row, final int from, final int to, final Scalar.Factory<N> scalar) {
+            for (int j = from; j < to; j++) {
+                int column = offsetA + j * lda;
+                Scalar<N> scale = scalar.zero();
+                for (int p = row; p < m; p++) {
+                    scale = scale.add(vector[offsetV + p - row].conjugate().multiply(a[column + p]));
+                }
+                scale = scale.multiply(tau);
+                for (int p = row; p < m; p++) {
+                    a[column + p] = a[column + p].subtract(vector[offsetV + p - row].multiply(scale)).get();
+                }
+            }
+        }
+
+        /**
+         * Generates the reflector for the part of a column from row k down (stored in {@code a} from index
+         * {@code column}): its first element after the reflection, and v below it, overwrite the column.
+         * There is a reflector unless the part below row k is exactly 0; then the column is left as it is.
+         * The first element after the reflection is -norm when the k:th element is positive or +0, and +norm
+         * when it is negative or -0.
+         *
+         * @return tau, or 0 when there is no reflector
+         */
+        static double generate(final int m, final double[] a, final int column, final int k) {
+
+            double sum0 = ZERO, sum1 = ZERO, sum2 = ZERO, sum3 = ZERO;
+            int i = k + 1;
+            for (; i + 3 < m; i += 4) {
+                double a0 = a[column + i], a1 = a[column + i + 1], a2 = a[column + i + 2], a3 = a[column + i + 3];
+                sum0 = GEMM.JVM.fma(a0, a0, sum0);
+                sum1 = GEMM.JVM.fma(a1, a1, sum1);
+                sum2 = GEMM.JVM.fma(a2, a2, sum2);
+                sum3 = GEMM.JVM.fma(a3, a3, sum3);
+            }
+            for (; i < m; i++) {
+                sum0 = GEMM.JVM.fma(a[column + i], a[column + i], sum0);
+            }
+
+            double first = a[column + k];
+            double tail = sum0 + sum1 + (sum2 + sum3);
+            double total = first * first + tail;
+
+            if (tail > SMALL_SUM && total < ONE / SMALL_SUM) {
+
+                double norm = Math.copySign(Math.sqrt(total), first);
+                double scale = first + norm;
+                double inverse = ONE / scale;
+
+                a[column + k] = -norm;
+                for (int p = k + 1; p < m; p++) {
+                    a[column + p] *= inverse;
+                }
+
+                return scale / norm;
+            }
+
+            return JVM.generateScaled(m, a, column, k);
         }
 
         /**
@@ -233,22 +342,30 @@ public abstract class GEQRF implements LAPACK {
          */
         static void invoke(final int m, final int n, final double[] a, final int offsetA, final int lda, final double[] tau, final int offsetTau) {
 
-            for (int k = 0, limit = Math.min(m, n); k < limit; k++) {
+            int count = Math.min(m, n);
+            int size = BlockReflector.size(count);
 
-                int column = offsetA + k * lda;
+            if (!BlockReflector.isWorthwhile(size, m, count)) {
+                JVM.invokeUnblocked(m, n, a, offsetA, lda, tau, offsetTau);
+                return;
+            }
 
-                double beta = k + 1 < m ? JVM.generate(m, a, column, k) : ZERO;
+            BlockReflector block = new BlockReflector(size, m, n - size);
 
-                tau[offsetTau + k] = beta;
+            int first = 0;
+            for (; BlockReflector.isWorthwhile(size, m - first, count - first); first += size) {
 
-                if (beta != ZERO && k + 1 < n) {
-                    // v(k) = 1 temporarily in place of R(k,k), so that the column is v
-                    double diagonal = a[column + k];
-                    a[column + k] = ONE;
-                    JVM.reflect(m, a, column + k, beta, a, offsetA, lda, k, k + 1, n);
-                    a[column + k] = diagonal;
+                int corner = offsetA + first + first * lda;
+
+                JVM.invoke(m - first, size, a, corner, lda, tau, offsetTau + first);
+
+                if (first + size < n) {
+                    block.set(m - first, a, corner, lda, tau, offsetTau + first);
+                    block.apply(true, a, corner + size * lda, lda, n - first - size);
                 }
             }
+
+            JVM.invoke(m - first, n - first, a, offsetA + first + first * lda, lda, tau, offsetTau + first);
         }
 
         /**
@@ -375,14 +492,14 @@ public abstract class GEQRF implements LAPACK {
     /**
      * The native implementation is used, if there is one, when m*n*min(m,n) is larger than this.
      */
-    private static final double NATIVE_THRESHOLD = 300_000;
+    private static final double NATIVE_THRESHOLD = 1_800_000;
 
     static final boolean NATIVE = NativeLibrary.isAvailable() && Native.DGEQRF_OFF_HEAP != null;
 
     /**
-     * The Java implementation splits the application of a reflector to the columns to its right over several
-     * threads when that is larger than this cubed (in multiply-adds). Each part then gets more than half of
-     * that. Also used by {@link ORGQR}.
+     * The Java implementation splits the application of one reflector to the columns to its right over
+     * several threads when that is larger than this cubed (in multiply-adds). Each part then gets more than
+     * half of that. Blocks of reflectors have a threshold of their own, see {@link BlockReflector#THRESHOLD}.
      */
     static int THRESHOLD = 48;
 
@@ -435,7 +552,7 @@ public abstract class GEQRF implements LAPACK {
      * Whether to use the native implementation: there is one, and m*n*min(m,n) is larger than
      * {@link #NATIVE_THRESHOLD}.
      */
-    public static boolean isNative(final double m, final double n) {
+    static boolean isNative(final double m, final double n) {
         return NATIVE && m * n * Math.min(m, n) > NATIVE_THRESHOLD;
     }
 

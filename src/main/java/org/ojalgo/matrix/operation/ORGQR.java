@@ -22,7 +22,6 @@
 package org.ojalgo.matrix.operation;
 
 import static java.lang.foreign.ValueLayout.*;
-import static org.ojalgo.function.constant.PrimitiveMath.NEG;
 import static org.ojalgo.function.constant.PrimitiveMath.ONE;
 import static org.ojalgo.function.constant.PrimitiveMath.ZERO;
 
@@ -59,74 +58,29 @@ public abstract class ORGQR implements LAPACK {
      * native code).
      * <p>
      * Columns k to n-1 are set to those of the identity, then the reflectors are applied in reverse order,
-     * H(i) to columns i+1 to n-1 (split over several threads when that is large, see
-     * {@link GEQRF#THRESHOLD}), and column i is formed as H(i) times column i of the identity.
+     * H(i) to columns i+1 to n-1, and column i is formed as H(i) times column i of the identity.
      * <p>
-     * Blocked when k is larger than {@link ORGQR#BLOCK_THRESHOLD} (not for other number types):
-     * {@link ORGQR#BLOCK_SIZE} reflectors at a time are applied to the columns after them as I -
-     * V*T*V<sup>T</sup>, with {@link GEMM}.
+     * Blocked, except for the last few columns or rows (not for other number types): the reflectors of a
+     * block of columns are applied to the columns after them together, see {@link BlockReflector}, and then
+     * the columns of the block are formed. The large blocks, used when there are many reflectors, are
+     * themselves done in small blocks.
      */
     static final class JVM {
 
         /**
-         * The pure Java implementation of
-         * {@link ORGQR#invoke(int, int, int, double[], int, int, double[], int)}, without argument checks,
-         * for m >= n > 0 and n >= k >= 0.
-         */
-        static void invoke(final int m, final int n, final int k, final double[] a, final int offsetA, final int lda, final double[] tau, final int offsetTau) {
-
-            if (k <= BLOCK_THRESHOLD) {
-                JVM.invokeUnblocked(m, n, k, a, offsetA, lda, tau, offsetTau);
-                return;
-            }
-
-            // The last reflectors, and the columns after them, unblocked
-            int first = (k - BLOCK_THRESHOLD + BLOCK_SIZE - 1) / BLOCK_SIZE * BLOCK_SIZE;
-            JVM.invokePart(m, first, n - first, k - first, a, offsetA, lda, tau, offsetTau);
-
-            double[] v = new double[m * BLOCK_SIZE];
-            double[] t = new double[BLOCK_SIZE * BLOCK_SIZE];
-            double[] work1 = new double[BLOCK_SIZE * n];
-            double[] work2 = new double[BLOCK_SIZE * n];
-
-            for (first -= BLOCK_SIZE; first >= 0; first -= BLOCK_SIZE) {
-
-                int rows = m - first;
-                int limit = first + BLOCK_SIZE;
-                int offsetC = offsetA + first + limit * lda;
-
-                for (int j = 0; j < BLOCK_SIZE; j++) {
-                    int column = j * rows;
-                    Arrays.fill(v, column, column + j, ZERO);
-                    v[column + j] = ONE;
-                    System.arraycopy(a, offsetA + first + j + 1 + (first + j) * lda, v, column + j + 1, rows - j - 1);
-                }
-
-                JVM.triangularFactor(rows, v, tau, offsetTau + first, t, work1);
-
-                if (limit < n) {
-                    // C := C - V*(T*(V^T*C))
-                    GEMM.JVM.invoke(true, false, BLOCK_SIZE, n - limit, rows, ONE, v, 0, rows, a, offsetC, lda, ZERO, work1, 0, BLOCK_SIZE);
-                    GEMM.JVM.invoke(false, false, BLOCK_SIZE, n - limit, BLOCK_SIZE, ONE, t, 0, BLOCK_SIZE, work1, 0, BLOCK_SIZE, ZERO, work2, 0, BLOCK_SIZE);
-                    GEMM.JVM.invoke(false, false, rows, n - limit, BLOCK_SIZE, NEG, v, 0, rows, work2, 0, BLOCK_SIZE, ONE, a, offsetC, lda);
-                }
-
-                JVM.invokePart(m, first, BLOCK_SIZE, BLOCK_SIZE, a, offsetA, lda, tau, offsetTau);
-            }
-        }
-
-        /**
-         * The columns first to first+n-1 of the product of the k reflectors from first: 0 above row first,
-         * and unblocked from there.
+         * The columns first to first+n-1 of the product of the k reflectors from first: 0 above row first.
          */
         private static void invokePart(final int m, final int first, final int n, final int k, final double[] a, final int offsetA, final int lda,
                 final double[] tau, final int offsetTau) {
             for (int j = first; j < first + n; j++) {
                 Arrays.fill(a, offsetA + j * lda, offsetA + j * lda + first, ZERO);
             }
-            JVM.invokeUnblocked(m - first, n, k, a, offsetA + first + first * lda, lda, tau, offsetTau + first);
+            JVM.invoke(m - first, n, k, a, offsetA + first + first * lda, lda, tau, offsetTau + first);
         }
 
+        /**
+         * One reflector at a time.
+         */
         private static void invokeUnblocked(final int m, final int n, final int k, final double[] a, final int offsetA, final int lda, final double[] tau,
                 final int offsetTau) {
 
@@ -159,6 +113,42 @@ public abstract class ORGQR implements LAPACK {
                 }
 
                 Arrays.fill(a, column, column + i, ZERO);
+            }
+        }
+
+        /**
+         * The pure Java implementation of
+         * {@link ORGQR#invoke(int, int, int, double[], int, int, double[], int)}, without argument checks,
+         * for m >= n > 0 and n >= k >= 0.
+         */
+        static void invoke(final int m, final int n, final int k, final double[] a, final int offsetA, final int lda, final double[] tau, final int offsetTau) {
+
+            int size = BlockReflector.size(k);
+
+            int first = 0;
+            while (BlockReflector.isWorthwhile(size, m - first, k - first)) {
+                first += size;
+            }
+
+            if (first == 0) {
+                JVM.invokeUnblocked(m, n, k, a, offsetA, lda, tau, offsetTau);
+                return;
+            }
+
+            // The last reflectors, and the columns after them
+            JVM.invokePart(m, first, n - first, k - first, a, offsetA, lda, tau, offsetTau);
+
+            BlockReflector block = new BlockReflector(size, m, n - size);
+
+            for (first -= size; first >= 0; first -= size) {
+
+                if (first + size < n) {
+                    int corner = offsetA + first + first * lda;
+                    block.set(m - first, a, corner, lda, tau, offsetTau + first);
+                    block.apply(false, a, corner + size * lda, lda, n - first - size);
+                }
+
+                JVM.invokePart(m, first, size, size, a, offsetA, lda, tau, offsetTau);
             }
         }
 
@@ -203,30 +193,6 @@ public abstract class ORGQR implements LAPACK {
                 }
 
                 Arrays.fill(a, column, column + i, zero);
-            }
-        }
-
-        /**
-         * LAPACK {@code ?larft}: the upper triangular T, {@link ORGQR#BLOCK_SIZE} square, with H(1)*H(2)*...
-         * = I - V*T*V<sup>T</sup>. The columns of V are the reflectors, with their ones and zeros.
-         *
-         * @param vtv Workspace for V<sup>T</sup>*V
-         */
-        private static void triangularFactor(final int m, final double[] v, final double[] tau, final int offsetTau, final double[] t, final double[] vtv) {
-
-            GEMM.JVM.invoke(true, false, BLOCK_SIZE, BLOCK_SIZE, m, ONE, v, 0, m, v, 0, m, ZERO, vtv, 0, BLOCK_SIZE);
-
-            for (int j = 0; j < BLOCK_SIZE; j++) {
-                int column = j * BLOCK_SIZE;
-                double beta = tau[offsetTau + j];
-                for (int i = 0; i < j; i++) {
-                    double sum = ZERO;
-                    for (int c = i; c < j; c++) {
-                        sum += t[i + c * BLOCK_SIZE] * vtv[c + column];
-                    }
-                    t[i + column] = -beta * sum;
-                }
-                t[j + column] = beta;
             }
         }
 
@@ -280,17 +246,9 @@ public abstract class ORGQR implements LAPACK {
     }
 
     /**
-     * The Java implementation applies this many reflectors at a time.
-     */
-    private static final int BLOCK_SIZE = 16;
-    /**
-     * The Java implementation is blocked when there are more reflectors than this.
-     */
-    private static final int BLOCK_THRESHOLD = 32;
-    /**
      * The native implementation is used, if there is one, when m*n*k is larger than this.
      */
-    private static final double NATIVE_THRESHOLD = 300_000;
+    private static final double NATIVE_THRESHOLD = 2_400_000;
 
     static final boolean NATIVE = NativeLibrary.isAvailable() && Native.DORGQR_OFF_HEAP != null;
 
