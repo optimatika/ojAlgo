@@ -79,6 +79,14 @@ public class FourierSeriesTest extends SeriesFunctionTests {
         FourierSeriesTest.doTest(Math::cos, SAMPLE);
     }
 
+    /**
+     * 8 samples per period is enough for frequencies up to, and including, 3 per period.
+     */
+    @Test
+    public void testHighestFrequency() {
+        FourierSeriesTest.doTest(arg -> TWO + Math.sin(THREE * arg), new SampleDomain(TWO_PI, 8));
+    }
+
     @Test
     public void testSawtooth() {
         FourierSeriesTest.doTest(PeriodicFunction.SAWTOOTH, 256);

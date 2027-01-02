@@ -45,7 +45,7 @@ public class FourierSeries implements PrimitiveFunction.Unary {
         MatrixStore<ComplexNumber> transform = DiscreteFourierTransform.sample(function, adjustedDomain);
 
         int size = transform.size();
-        int length = (size - 1) / 2;
+        int length = size / 2;
         double half = size / 2D;
 
         double[] cosCoefficients = new double[length];
