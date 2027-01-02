@@ -212,6 +212,18 @@ public class CaseLDL extends MatrixDecompositionTests {
     }
 
     @Test
+    public void testDeterminantWhenPivoted() {
+
+        MatrixStore<Double> matrix = RawStore.wrap(new double[][] { { 1.0, 0.5 }, { 0.5, 2.0 } });
+
+        LDL<Double> decomp = LDL.R064.make(matrix);
+        decomp.decompose(matrix);
+
+        TestUtils.assertTrue(decomp.isPivoted());
+        TestUtils.assertEquals(1.75, decomp.getDeterminant().doubleValue());
+    }
+
+    @Test
     public void testLDLModified() {
 
         RawStore mtrxA = RawStore.wrap(new double[][] {
