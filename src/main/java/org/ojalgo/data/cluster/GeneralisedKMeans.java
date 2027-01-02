@@ -109,12 +109,14 @@ public final class GeneralisedKMeans<T> implements ClusteringAlgorithm<T> {
                 assignments[index++] = bestCluster;
             }
 
-            for (int i = 0; i < k; i++) {
+            if (!converged) {
+                for (int i = 0; i < k; i++) {
 
-                Set<T> cluster = clusters.get(i);
+                    Set<T> cluster = clusters.get(i);
 
-                if (!cluster.isEmpty()) {
-                    centroids.set(i, myCentroidUpdater.apply(cluster));
+                    if (!cluster.isEmpty()) {
+                        centroids.set(i, myCentroidUpdater.apply(cluster));
+                    }
                 }
             }
 
