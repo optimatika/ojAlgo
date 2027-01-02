@@ -44,6 +44,10 @@ Added / Changed / Deprecated / Fixed / Removed / Security
 
 ### Fixed
 
+#### org.ojalgo.array
+
+- `Array1D.indexOfLargest()` searched the wrong elements when the instance is a part of another array, like a row or column of an `Array2D` – e.g. for the elements 1 to 3 of `[9, 1, 5, 2, 3, 7]` it gave 0 rather than 1. It could also fail with an `ArrayIndexOutOfBoundsException`.
+
 #### org.ojalgo.data
 
 - `GeneralisedKMeans`, and with that `FeatureBasedClusterer.newKMeans(..)`, `newAutomatic(..)` and `newSpectral(..)`, stopped as soon as the centroids moved less than a fixed distance, regardless of the scale of the data. With small distances between the points, like daily returns, that could be after the first iteration – e.g. 0.000 to 0.003 and 0.010 to 0.013 were not separated. It now continues until no point changes cluster, or the maximum number of iterations is reached.
